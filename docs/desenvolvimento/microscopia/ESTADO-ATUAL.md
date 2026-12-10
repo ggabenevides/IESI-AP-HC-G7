@@ -43,6 +43,7 @@ do mesmo usuário são somadas.
 | `microscopia:consultar` **(não commitado)** | | | | | ✔ | ✔ | | | ✔ |
 | `seguranca:gerenciar` | | | | | | | | | ✔ |
 | `auditoria:consultar` | | | | | | | | | ✔ |
+| `ficha:imprimir_laudo` (página de laudo final na ficha) | | | | | | | | ✔ | ✔ |
 
 Regra do responsável da frente (2026-12-03): **o administrador acessa tudo,
 exceto liberar laudo**. Hoje foi aplicada apenas à fila da Microscopia; as demais

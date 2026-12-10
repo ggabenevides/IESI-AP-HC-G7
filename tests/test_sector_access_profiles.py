@@ -100,3 +100,21 @@ def test_adapter_mock_valida_apenas_identidades_configuradas():
     provider = MockIdentityProvider()
     assert provider.authenticate("citotecnico", "demo")["profiles"] == [Perfil.CITOTECNICO.value]
     assert provider.authenticate("sem-perfil", "demo")["permissions"] == []
+
+
+def test_laudo_na_ficha_somente_para_arquivo_e_coordenacao(client):
+    """`ficha:imprimir_laudo` só para Técnico do Arquivo e Coordenação (add-archive-case-sheet)."""
+    permissao = Permissao.FICHA_IMPRIMIR_LAUDO.value
+    com_permissao = {"arquivo": "demo", "admin": "admin", "recepcao-coordenacao": "demo"}
+    sem_permissao = ["recepcionista", "macroscopia", "processamento", "ihq", "residente",
+                     "patologista", "citotecnico", "sem-perfil"]
+
+    for usuario, senha in com_permissao.items():
+        dados = client.get("/api/users/me", headers=autenticar(client, usuario, senha)).json()
+        assert permissao in dados["permissions"], usuario
+    for usuario in sem_permissao:
+        dados = client.get("/api/users/me", headers=autenticar(client, usuario)).json()
+        assert permissao not in dados["permissions"], usuario
+
+    concedida = {perfil for perfil in Perfil if permissao in resolver_permissoes([perfil.value])}
+    assert concedida == {Perfil.TECNICO_ARQUIVO, Perfil.COORDENACAO_ADMINISTRADOR}

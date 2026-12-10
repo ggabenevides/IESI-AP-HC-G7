@@ -61,9 +61,15 @@
             <EtiquetaFrasco :caso="casoEtiqueta" :item="item" />
           </div>
         </div>
-        <div v-else class="flex justify-center">
+        <div v-else class="flex flex-col items-center gap-6">
           <div class="pagina-ficha bg-white p-[12mm] shadow-lg">
             <FichaTrabalho :caso="caso" :emitida-em="emitidaEm" />
+          </div>
+          <div class="pagina-ficha bg-white p-[12mm] shadow-lg">
+            <FichaHistorico :caso="caso" :emitida-em="emitidaEm" />
+          </div>
+          <div v-if="laudo" class="pagina-ficha bg-white p-[12mm] shadow-lg">
+            <FichaLaudo :caso="caso" :laudo="laudo" :emitida-em="emitidaEm" />
           </div>
         </div>
       </div>
@@ -76,10 +82,19 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { PrinterIcon } from '@heroicons/vue/24/outline';
 import Button from '../Button.vue';
 import EtiquetaFrasco from './EtiquetaFrasco.vue';
+import FichaHistorico from './FichaHistorico.vue';
+import FichaLaudo from './FichaLaudo.vue';
 import FichaTrabalho from './FichaTrabalho.vue';
 import type { CasoAp, DadosEtiquetaRecepcao, TipoImpressao } from '../../types/ap';
 
-const props = defineProps<{ show: boolean; caso: CasoAp | null; casoEtiqueta?: DadosEtiquetaRecepcao; tipo: TipoImpressao }>();
+const props = defineProps<{
+  show: boolean;
+  caso: CasoAp | null;
+  casoEtiqueta?: DadosEtiquetaRecepcao;
+  tipo: TipoImpressao;
+  /** Inclui a folha do laudo final na ficha (permissão `ficha:imprimir_laudo`); só o detalhe do caso passa. */
+  incluirLaudo?: boolean;
+}>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const casoEtiqueta = computed(() => props.casoEtiqueta ?? props.caso!);
@@ -98,8 +113,19 @@ const selecionarTodas = () => {
 /** Etiquetas pré-visualizadas e impressas: só as amostras marcadas, na ordem do caso. */
 const etiquetas = computed(() => amostras.value.filter((m) => selecionadas.value.includes(m.codigo)));
 
+/** Laudo final: último registro da Aprovação; sem ele (ou sem permissão) a folha não entra. */
+const laudo = computed(() => {
+  if (!props.incluirLaudo || !props.caso) return null;
+  return props.caso.registros.filter((r) => r.etapa === 'APROVACAO').at(-1) ?? null;
+});
+
+/** Ficha de trabalho + histórico, e o laudo quando houver. */
+const paginasFicha = computed(() => (laudo.value ? 3 : 2));
+
 const titulo = computed(() =>
-  props.tipo === 'ETIQUETAS' ? `Etiquetas de frasco · ${etiquetas.value.length} etiqueta(s)` : 'Ficha de trabalho (A4)',
+  props.tipo === 'ETIQUETAS'
+    ? `Etiquetas de frasco · ${etiquetas.value.length} etiqueta(s)`
+    : `Ficha de trabalho (A4, ${paginasFicha.value} páginas)`,
 );
 
 watch(

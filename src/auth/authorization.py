@@ -45,6 +45,7 @@ class Permissao(StrEnum):
     PROCESSAMENTO_REGISTRAR = "processamento:registrar"
     PROCESSAMENTO_CONCLUIR = "processamento:concluir"
     PAINEL_CONSULTAR = "painel:consultar"
+    FICHA_IMPRIMIR_LAUDO = "ficha:imprimir_laudo"
 
 
 # Em 18/11 o SAP informou que a rotina da macroscopia é executada por 3 técnicos e 6 residentes,
@@ -92,7 +93,8 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
     # UC013/UC020 mencionam Citotécnico em processos futuros, mas as permissões
     # específicas continuam pendentes de validação SAP; somente consulta (UC003/028).
     Perfil.CITOTECNICO: frozenset({Permissao.CASOS_CONSULTAR}),
-    Perfil.TECNICO_ARQUIVO: frozenset({Permissao.CASOS_CONSULTAR}),
+    # Página de laudo final na ficha impressa (add-archive-case-sheet): Arquivo e Coordenação.
+    Perfil.TECNICO_ARQUIVO: frozenset({Permissao.CASOS_CONSULTAR, Permissao.FICHA_IMPRIMIR_LAUDO}),
     # Máscaras: a coordenação do SAP cadastra (04/12: a gestão fica com a área de negócio);
     # a extensão ao patologista (RF014) aguarda o SAP.
     Perfil.COORDENACAO_ADMINISTRADOR: frozenset({Permissao.CASOS_CONSULTAR,
@@ -105,7 +107,8 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
                                                   Permissao.SEGURANCA_GERENCIAR,
                                                   Permissao.AUDITORIA_CONSULTAR,
                                                   # Painel da Coordenação (RF013/RF024): só a gestão.
-                                                  Permissao.PAINEL_CONSULTAR}),
+                                                  Permissao.PAINEL_CONSULTAR,
+                                                  Permissao.FICHA_IMPRIMIR_LAUDO}),
 }
 
 
