@@ -96,6 +96,7 @@ import { ORDEM_STATUS_CASO, STATUS_CASO, TIPOS_CASO_PRINCIPAL, TIPOS_EXAME } fro
 import { resumoMaterial } from '../../helpers/aghu';
 import { formatarDataHora } from '../../helpers/formato';
 import { rotaDoCaso } from '../../helpers/rotas';
+import { useAuthStore } from '../../stores/auth';
 import { filtrosConsultaVazios, useCasosStore, type FiltrosConsulta } from '../../stores/casos';
 
 const PERIODOS = [
@@ -111,6 +112,7 @@ const opcoesTipo = [{ valor: '', rotulo: 'Todos' }, ...TIPOS_CASO_PRINCIPAL.map(
 const opcoesPeriodo = PERIODOS.map((p) => ({ valor: p.dias, rotulo: p.rotulo }));
 
 const router = useRouter();
+const authStore = useAuthStore();
 const casosStore = useCasosStore();
 const { filtros } = storeToRefs(casosStore);
 
@@ -189,6 +191,7 @@ const abrir = (item: { numeroInterno: string }) => {
 };
 
 onMounted(() => {
+  if (authStore.user) casosStore.inicializarFiltroStatusConsulta(authStore.user.username, authStore.user.profiles);
   casosStore.carregar();
 });
 </script>
