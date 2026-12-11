@@ -366,6 +366,8 @@ export interface CasoAp {
   registros: RegistroEtapa[];
   /** Versões do laudo macroscópico, da 1 à vigente (add-macroscopy-report). */
   laudoMacroscopico?: LaudoMacroscopicoVersao[];
+  /** Parecer aprovado (novo fluxo de microscopia HP); disponível apenas para autorizados. */
+  parecerAprovado?: VersaoParecer | null;
   materiais: ItemMaterial[];
   ihqs: ExameIhq[];
   naoConformidades: NaoConformidade[];

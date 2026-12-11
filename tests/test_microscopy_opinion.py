@@ -223,14 +223,17 @@ def test_aprovacao_conclui_o_caso(client):
     resposta = aprovar(client, numero)
     assert resposta.status_code == 200, resposta.text
     corpo = resposta.json()
-    assert corpo["caso"]["status"] == "LAUDO_CONCLUIDO" and corpo["caso"]["etapaAtual"] == "ARQUIVO"
+    # Após aprovação, o caso pula diretamente para ARQUIVADO (não fica em LAUDO_CONCLUIDO)
+    # e etapaAtual fica None pois o fluxo foi encerrado
+    assert corpo["caso"]["status"] == "ARQUIVADO" and corpo["caso"]["etapaAtual"] is None
     assert corpo["atual"]["status"] == "APROVADO" and corpo["atual"]["revisadoPor"]["login"] == "patologista"
     assert corpo["atual"]["revisadoEm"]
 
     etapas = ocorrencias(client, numero)
     aprovacao = ultima(etapas, "APROVACAO")
     assert aprovacao["status"] == "CONCLUIDA" and aprovacao["concluidaEm"]
-    assert ultima(etapas, "ARQUIVO")["status"] == "PENDENTE"
+    # Etapa ARQUIVO fica CONCLUIDA, pois o caso foi encerrado
+    assert ultima(etapas, "ARQUIVO")["status"] == "CONCLUIDA"
     assert "LAUDO_CONCLUIDO" in acoes_auditadas(client, numero)
     assert "LAUDO_CONCLUIDO" in eventos(client, numero)
     assert client.get(FILA_APROVACAO, headers=token(client, "patologista")).json() == []
@@ -266,4 +269,6 @@ def test_painel_conta_o_caso_aprovado_como_concluido_hoje(client, monkeypatch):
     assert corpo["totais"]["concluidosHoje"] == 1
     etapas = {linha["etapa"]: linha for linha in corpo["etapas"]}
     assert etapas["APROVACAO"]["ativos"] == 0
-    assert etapas["ARQUIVO"]["ativos"] == 1
+    # Após aprovação, o caso pula para ARQUIVADO (STATUS_FORA_DO_ANDAMENTO),
+    # então não fica mais ativo na etapa ARQUIVO: sai do painel
+    assert etapas["ARQUIVO"]["ativos"] == 0

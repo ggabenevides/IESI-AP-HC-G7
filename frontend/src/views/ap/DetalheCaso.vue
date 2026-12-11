@@ -457,6 +457,7 @@
         :show="previaImpressaoAberta"
         :caso="caso"
         :tipo="tipoImpressao"
+        :incluir-laudo="authStore.hasPermission('ficha:imprimir_laudo')"
         @close="previaImpressaoAberta = false"
       />
     </template>

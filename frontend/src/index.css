@@ -253,4 +253,9 @@ select.form-control:disabled {
     padding: 0 !important;
     box-shadow: none !important;
   }
+
+  /* Histórico e laudo (add-archive-case-sheet): cada folha da ficha começa em página nova. */
+  .pagina-ficha + .pagina-ficha {
+    break-before: page;
+  }
 }

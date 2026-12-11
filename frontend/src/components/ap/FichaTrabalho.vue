@@ -116,6 +116,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import Barcode from './Barcode.vue';
+import './ficha.css';
 import { ETAPAS, NAO_INFORMADO, TIPOS_EXAME, fluxoDoCaso, possuiIhqAtiva, rotuloOrigem } from '../../constants/ap';
 import { formatarData, formatarDataHora } from '../../helpers/formato';
 import type { CasoAp } from '../../types/ap';
@@ -128,59 +129,3 @@ const etapas = computed(() => fluxoDoCaso(props.caso.tipoExame, possuiIhqAtiva(p
 /** Amostras-raiz do caso (uma por amostra do AGHU). */
 const amostras = computed(() => props.caso.materiais.filter((m) => m.tipoItem === 'AMOSTRA'));
 </script>
-
-<style scoped>
-.ficha-trabalho {
-  width: 186mm;
-  min-height: 270mm;
-  padding: 0;
-  background: #fff;
-  color: #000;
-  font-family: 'Nunito', ui-sans-serif, system-ui, sans-serif;
-  font-size: 9.5pt;
-  line-height: 1.35;
-}
-.bloco {
-  margin-top: 4mm;
-  border: 1px solid #000;
-  padding: 2.5mm 3mm;
-  break-inside: avoid;
-}
-.bloco h2 {
-  margin-bottom: 1.5mm;
-  font-size: 8pt;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.bloco dt,
-.rotulo {
-  font-size: 7.5pt;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: #333;
-}
-.bloco dd {
-  margin-bottom: 1.5mm;
-}
-.amostras li {
-  padding: 0.6mm 0;
-  border-bottom: 1px dotted #999;
-}
-.amostras li:last-child {
-  border-bottom: 0;
-}
-.amostras .codigo {
-  font-size: 7.5pt;
-  color: #333;
-}
-.bloco th,
-.bloco td {
-  border: 1px solid #000;
-  padding: 1.5mm 2mm;
-  text-align: left;
-}
-.bloco td {
-  height: 9mm;
-}
-</style>

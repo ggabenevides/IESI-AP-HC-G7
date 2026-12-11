@@ -1,0 +1,57 @@
+/*
+ * Estilos compartilhados das folhas da ficha (sample-labels): ficha de trabalho,
+ * histórico de movimentação e laudo final. Toda folha usa a classe raiz `.ficha-trabalho`.
+ */
+.ficha-trabalho {
+  width: 186mm;
+  min-height: 270mm;
+  padding: 0;
+  background: #fff;
+  color: #000;
+  font-family: 'Nunito', ui-sans-serif, system-ui, sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.35;
+}
+.ficha-trabalho .bloco {
+  margin-top: 4mm;
+  border: 1px solid #000;
+  padding: 2.5mm 3mm;
+  break-inside: avoid;
+}
+.ficha-trabalho .bloco h2 {
+  margin-bottom: 1.5mm;
+  font-size: 8pt;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ficha-trabalho .bloco dt,
+.ficha-trabalho .rotulo {
+  font-size: 7.5pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #333;
+}
+.ficha-trabalho .bloco dd {
+  margin-bottom: 1.5mm;
+}
+.ficha-trabalho .amostras li {
+  padding: 0.6mm 0;
+  border-bottom: 1px dotted #999;
+}
+.ficha-trabalho .amostras li:last-child {
+  border-bottom: 0;
+}
+.ficha-trabalho .amostras .codigo {
+  font-size: 7.5pt;
+  color: #333;
+}
+.ficha-trabalho .bloco th,
+.ficha-trabalho .bloco td {
+  border: 1px solid #000;
+  padding: 1.5mm 2mm;
+  text-align: left;
+}
+.ficha-trabalho .bloco td {
+  height: 9mm;
+}

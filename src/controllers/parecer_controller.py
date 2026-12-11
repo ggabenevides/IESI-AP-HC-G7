@@ -245,16 +245,21 @@ class ParecerController:
         proxima = await self.etapas.abrir_ocorrencia(numero, destino)
 
         status_anterior = caso["status"]
-        caso.update({"status": STATUS_LAUDO_CONCLUIDO, "etapaAtual": destino, "etapaAtualDesde": agora})
+        # Transição automática para ARQUIVADO após aprovação do laudo (complementa a ficha-arquivo).
+        caso.update({"status": "ARQUIVADO", "etapaAtual": None, "etapaAtualDesde": agora})
         await self.casos.salvar_caso(caso)
+        
+        # Fechar a etapa ARQUIVO que foi aberta: primeiro inicia, depois conclui
+        await self.etapas.iniciar_ocorrencia(proxima["id"], responsavel, agora)
+        await self.etapas.concluir_ocorrencia(proxima["id"], responsavel, agora)
         await self.casos.adicionar_historico(numero, _evento_historico(
             responsavel, "LAUDO_CONCLUIDO", "Laudo concluído",
-            f"Parecer preliminar (versão {aprovada['versao']}) aprovado pelo patologista. Encaminhado para {ETAPAS[destino]}.",
+            f"Parecer preliminar (versão {aprovada['versao']}) aprovado pelo patologista. Caso arquivado.",
             setor=SETOR_MICROSCOPIA, ocorrido_em=agora,
         ))
         await _auditar(
             self.session, usuario, ip, "LAUDO_CONCLUIDO", f"caso_ap:{numero}",
             {"status": status_anterior, "etapaAtual": ETAPA_APROVACAO, "parecer": atual},
-            {"status": STATUS_LAUDO_CONCLUIDO, "etapaAtual": destino, "parecer": aprovada, "proximaOcorrencia": proxima},
+            {"status": "ARQUIVADO", "etapaAtual": destino, "parecer": aprovada, "proximaOcorrencia": proxima},
         )
         return await self._resposta(numero)

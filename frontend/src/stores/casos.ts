@@ -34,6 +34,16 @@ export const useCasosStore = defineStore('casos', () => {
   const carregandoCaso = ref(false);
   const auditoria = ref<AuditLog[]>([]);
   const filtros = ref<FiltrosConsulta>(filtrosConsultaVazios());
+  let identidadeFiltroStatusInicializado: string | null = null;
+
+  function inicializarFiltroStatusConsulta(username: string, profiles: string[]): void {
+    const tecnicoArquivo = profiles.includes('TECNICO_ARQUIVO');
+    const identidade = `${username}:${tecnicoArquivo}`;
+    if (identidadeFiltroStatusInicializado === identidade) return;
+
+    filtros.value.status = tecnicoArquivo ? 'ARQUIVADO' : '';
+    identidadeFiltroStatusInicializado = identidade;
+  }
 
   /** Carrega todos os casos para a consulta. */
   async function carregar(): Promise<void> {
@@ -96,6 +106,7 @@ export const useCasosStore = defineStore('casos', () => {
     carregandoCaso,
     auditoria,
     filtros,
+    inicializarFiltroStatusConsulta,
     carregar,
     carregarCaso,
     recarregarCasoAtual,
