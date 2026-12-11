@@ -21,6 +21,7 @@ import {
   type AghuService,
   type AuditoriaService,
   type CasoService,
+  type IhqService,
   type MacroscopiaService,
   type MascaraService,
   type MicroscopiaService,
@@ -100,6 +101,13 @@ export const naoConformidadeServiceHttp: NaoConformidadeService = {
 
 export const microscopiaServiceHttp: MicroscopiaService = {
   listarFila: () => requisicao(() => api.get('/api/ap/microscopia/fila')),
+  obterParecer: (numeroInterno) => requisicao(() => api.get('/api/ap/microscopia/parecer', { params: { numero: numeroInterno } })),
+  salvarRascunho: (numeroInterno, texto) => requisicao(() => api.put('/api/ap/microscopia/parecer', { numeroInterno, texto })),
+  enviarParecer: (numeroInterno, texto) => requisicao(() => api.post('/api/ap/microscopia/parecer/envio', { numeroInterno, texto })),
+  listarFilaAprovacao: () => requisicao(() => api.get('/api/ap/microscopia/aprovacao/fila')),
+  devolverParecer: (numeroInterno, motivo) =>
+    requisicao(() => api.post('/api/ap/microscopia/parecer/devolucao', { numeroInterno, motivo })),
+  aprovarParecer: (numeroInterno) => requisicao(() => api.post('/api/ap/microscopia/parecer/aprovacao', { numeroInterno })),
 };
 
 /** Sem implementação mock: o painel só exibe dados reais da API. */
@@ -161,5 +169,23 @@ export const mascaraServiceHttp: MascaraService = {
   criar: (input) => requisicao(() => api.post('/api/ap/mascaras', input)),
   atualizar: (id, input) => requisicao(() => api.put(`/api/ap/mascaras/${id}`, input)),
   alterarSituacao: (id, ativo) => requisicao(() => api.patch(`/api/ap/mascaras/${id}/situacao`, { ativo })),
+};
+
+/** Fila, chegada e bancada da IHQ: códigos com barra sempre em query ou corpo, nunca no path. */
+export const ihqServiceHttp: IhqService = {
+  listarFila: (filtros = {}) => {
+    const params: Record<string, string | boolean> = {};
+    if (filtros.situacao && filtros.situacao !== 'TODAS') params.situacao = filtros.situacao;
+    if (filtros.somenteUrgentes) params.somenteUrgentes = true;
+    if (filtros.busca?.trim()) params.busca = filtros.busca.trim();
+    return requisicao(() => api.get('/api/ap/ihq/fila', { params }));
+  },
+  registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/ihq/chegadas', { codigo })),
+  obterBancada: (codigoInternoIhq) =>
+    requisicao(() => api.get('/api/ap/ihq/bancada', { params: { codigo: codigoInternoIhq } })),
+  criarRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas', input)),
+  atualizarRodada: (input) => requisicao(() => api.put('/api/ap/ihq/rodadas', input)),
+  concluirRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/conclusao', input)),
+  concluirExame: (input) => requisicao(() => api.post('/api/ap/ihq/conclusao', input)),
 };
 

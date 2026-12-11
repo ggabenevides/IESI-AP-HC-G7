@@ -22,7 +22,12 @@ import MacroscopiaCaso from '../views/ap/MacroscopiaCaso.vue';
 import MascarasTexto from '../views/ap/MascarasTexto.vue';
 import ProcessamentoFila from '../views/ap/ProcessamentoFila.vue';
 import ProcessamentoCaso from '../views/ap/ProcessamentoCaso.vue';
+import IhqFila from '../views/ap/IhqFila.vue';
+import IhqCaso from '../views/ap/IhqCaso.vue';
 import FilaMicroscopia from '../views/ap/FilaMicroscopia.vue';
+import FilaAprovacao from '../views/ap/FilaAprovacao.vue';
+import MicroscopiaCaso from '../views/ap/MicroscopiaCaso.vue';
+import RevisaoParecer from '../views/ap/RevisaoParecer.vue';
 import PainelCoordenacao from '../views/ap/PainelCoordenacao.vue';
 
 declare module 'vue-router' {
@@ -100,6 +105,28 @@ const routes = [
     meta: { requiresAuth: true, requiresPermission: 'microscopia:consultar', menu: 'microscopia' },
   },
   {
+    // O número interno contém barra (ex.: /microscopia/HP-0003/26).
+    path: '/microscopia/:numero(.*)',
+    name: 'Caso na Microscopia',
+    component: MicroscopiaCaso,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'microscopia:consultar', menu: 'microscopia' },
+  },
+  {
+    path: '/aprovacao',
+    name: 'Fila de aprovação',
+    component: FilaAprovacao,
+    meta: { requiresAuth: true, requiresPermission: 'microscopia:revisar_parecer', menu: 'aprovacao' },
+  },
+  {
+    // O número interno contém barra (ex.: /aprovacao/HP-0003/26).
+    path: '/aprovacao/:numero(.*)',
+    name: 'Revisão do parecer',
+    component: RevisaoParecer,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'microscopia:revisar_parecer', menu: 'aprovacao' },
+  },
+  {
     path: '/painel',
     name: 'Painel da Coordenação',
     component: PainelCoordenacao,
@@ -143,6 +170,20 @@ const routes = [
     component: ProcessamentoCaso,
     props: true,
     meta: { requiresAuth: true, requiresPermission: 'processamento:registrar', menu: 'processamento' },
+  },
+  {
+    path: '/ihq',
+    name: 'Fila da IHQ',
+    component: IhqFila,
+    meta: { requiresAuth: true, requiresPermission: 'ihq:registrar', menu: 'ihq' },
+  },
+  {
+    // Código interno da IHQ contém barra (ex.: /ihq/IH-0003/26).
+    path: '/ihq/:numero(.*)',
+    name: 'Bancada da IHQ',
+    component: IhqCaso,
+    props: true,
+    meta: { requiresAuth: true, requiresPermission: 'ihq:registrar', menu: 'ihq' },
   },
 ];
 

@@ -241,9 +241,11 @@ export interface ItemMaterial {
 
 /** Passagem do caso por uma etapa (`caso_etapa`). */
 export interface CasoEtapa {
+  id?: number;
   etapa: EtapaCodigo;
   sequencia: number;
   status: StatusEtapaCaso;
+  codigoInternoIhq?: string;
   iniciadaEm?: string;
   concluidaEm?: string;
   responsavelInicio?: Responsavel;
@@ -288,8 +290,11 @@ export interface ExameIhq {
   anticorpos: string[];
   laboratorioExterno?: string;
   resultadoTecnico?: string;
+  observacaoTecnica?: string | null;
+  concluidaTecnicamenteEm?: string | null;
   observacao?: string;
   cancelamento?: Cancelamento;
+  rodadas?: RodadaIhqResumo[];
 }
 
 /** Não conformidade (`nao_conformidade`). */
@@ -361,6 +366,8 @@ export interface CasoAp {
   registros: RegistroEtapa[];
   /** Versões do laudo macroscópico, da 1 à vigente (add-macroscopy-report). */
   laudoMacroscopico?: LaudoMacroscopicoVersao[];
+  /** Parecer aprovado (novo fluxo de microscopia HP); disponível apenas para autorizados. */
+  parecerAprovado?: VersaoParecer | null;
   materiais: ItemMaterial[];
   ihqs: ExameIhq[];
   naoConformidades: NaoConformidade[];
@@ -879,6 +886,166 @@ export interface ItemFilaMicroscopia {
   etapaAtualDesde: string;
 }
 
+// --- Imuno-histoquímica (change add-ihq-execution) ---------------------------------------
+
+/** Filtro de situação da fila da IHQ (`GET /api/ap/ihq/fila?situacao=`). */
+export type SituacaoFilaIhq =
+  | 'TODAS'
+  | 'SOLICITADA'
+  | 'EM_EXECUCAO_INTERNA'
+  | 'AGUARDANDO_EXTERNO'
+  | 'RESULTADO_RECEBIDO';
+
+export interface FiltrosFilaIhq {
+  situacao?: SituacaoFilaIhq;
+  somenteUrgentes?: boolean;
+  busca?: string;
+}
+
+export interface AnticorpoRodadaResumo {
+  id: number;
+  rodadaIhqId: number;
+  anticorpoId: number;
+  nome: string;
+  sigla: string | null;
+  disponibilidadeVerificada: 'INTERNO' | 'EXTERNO';
+  observacaoTecnica: string | null;
+  status: 'SOLICITADO' | 'EXECUTADO' | 'PENDENTE' | 'CANCELADO';
+}
+
+export interface RodadaIhqResumo {
+  id: number;
+  codigoInternoIhq: string;
+  numeroRodada: number;
+  viaExecucao: 'INTERNA' | 'EXTERNA';
+  laboratorioExternoId: number | null;
+  laboratorioExternoNome: string | null;
+  blocosSelecionados: string[];
+  status: 'PLANEJADA' | 'EM_EXECUCAO' | 'AGUARDANDO_RESULTADO' | 'CONCLUIDA' | 'CANCELADA';
+  responsavel: Responsavel | null;
+  iniciadaEm: string | null;
+  enviadaEm: string | null;
+  recebidaEm: string | null;
+  concluidaEm: string | null;
+  observacao: string | null;
+  criadoEm: string;
+  atualizadoEm: string;
+  anticorpos: AnticorpoRodadaResumo[];
+}
+
+/** Linha da fila da IHQ: unidade de trabalho por exame (`IH-XXXX/26`). */
+export interface ItemFilaIhq {
+  codigoInternoIhq: string;
+  casoNumero: string;
+  tipoExameOrigem: TipoCasoPrincipal;
+  statusCasoOrigem: StatusCaso;
+  status: Exclude<StatusExameIhq, 'CANCELADA' | 'RETORNADA_MICROSCOPIA' | 'RESULTADO_REGISTRADO'>;
+  solicitacaoAghuCodigo: string;
+  codigoSolicitacaoCaso: string;
+  nomePaciente: string;
+  prontuario: string;
+  procedimento: string;
+  urgente: boolean;
+  recebidaEm: string;
+  quantidadeBlocos: number;
+  possuiBlocos: boolean;
+  quantidadeRodadas: number;
+  anticorpos: string[];
+  quantidadeAnticorpos: number;
+  laboratorioExterno: string | null;
+  /** Dias desde o envio da rodada externa aberta; só em `AGUARDANDO_EXTERNO`. */
+  diasAguardandoExterno: number | null;
+  /** Retorno padronizado da ocorrência `IHQ` ativa (ex.: ampliação futura). */
+  retorno: RetornoEtapa | null;
+  iniciadaEm: string | null;
+  responsavel: Responsavel | null;
+}
+
+/** Resposta de `POST /api/ap/ihq/chegadas`; `registrada = false` quando já estava em andamento. */
+export interface ResultadoChegadaIhq {
+  registrada: boolean;
+  exame: ExameIhq;
+  ocorrencia: CasoEtapa | null;
+  assumidoPor?: Responsavel | null;
+  caso: CasoAp;
+}
+
+export interface BlocoDisponivelIhq {
+  codigo: string;
+  casoNumero: string;
+  codigoAmostra: string | null;
+  tipoItem: 'BLOCO' | 'CELL_BLOCK';
+  rotulo: string;
+  origem: OrigemItemMaterial;
+  status: StatusItemMaterial;
+  descricao: string | null;
+  criadoEm: string | null;
+}
+
+export interface AnticorpoCatalogo {
+  id: number;
+  nome: string;
+  sigla: string | null;
+  descricao: string | null;
+  disponivelInternamentePadrao: boolean;
+  ativo: boolean;
+}
+
+/** Dados da tela da bancada da IHQ (`GET /api/ap/ihq/bancada?codigo=`). */
+export interface BancadaIhq {
+  exame: ExameIhq;
+  caso: BancadaMacroscopia['caso'];
+  ocorrencia: CasoEtapa | null;
+  editavel: boolean;
+  blocosDisponiveis: BlocoDisponivelIhq[];
+  catalogoAnticorpos: AnticorpoCatalogo[];
+  rodadas: RodadaIhqResumo[];
+}
+
+export interface CriarRodadaIhqInput {
+  codigoInternoIhq: string;
+  blocosSelecionados: string[];
+  anticorpoIds: number[];
+  observacao?: string | null;
+}
+
+export interface AnticorpoRodadaEdicaoInput {
+  anticorpoId: number;
+  status: AnticorpoRodadaResumo['status'];
+  observacaoTecnica?: string | null;
+}
+
+export interface AtualizarRodadaIhqInput {
+  codigoInternoIhq: string;
+  rodadaId: number;
+  blocosSelecionados?: string[];
+  observacao?: string | null;
+  anticorpos?: AnticorpoRodadaEdicaoInput[];
+  removerAnticorpoIds?: number[];
+}
+
+export interface ConcluirRodadaIhqInput {
+  codigoInternoIhq: string;
+  rodadaId: number;
+  observacao?: string | null;
+}
+
+export interface ConcluirExameIhqInput {
+  codigoInternoIhq: string;
+  observacaoTecnica?: string | null;
+}
+
+export interface ResultadoRodadaIhq {
+  rodada: RodadaIhqResumo;
+  bancada: BancadaIhq;
+}
+
+export interface ResultadoConclusaoIhq {
+  exame: ExameIhq;
+  ocorrencia: CasoEtapa | null;
+  bancada: BancadaIhq;
+}
+
 /** Linha do Painel da Coordenação: andamento de uma etapa, sem dados do paciente. */
 export interface EtapaPainel {
   etapa: EtapaCodigo;
@@ -907,4 +1074,31 @@ export interface ResumoPainel {
     devolvidos: number;
   };
   etapas: EtapaPainel[];
+}
+
+/** Status de uma versão do parecer preliminar (D-001/D-003). `DEVOLVIDO` é do parecer, não do caso. */
+export type StatusParecer = 'RASCUNHO' | 'EM_REVISAO' | 'DEVOLVIDO' | 'APROVADO' | 'SUBSTITUIDO';
+
+/** Uma versão do parecer preliminar (`registro_diagnostico` tipo PARECER_PRELIMINAR). */
+export interface VersaoParecer {
+  id: number;
+  versao: number;
+  versaoAnteriorId: number | null;
+  status: StatusParecer;
+  texto: string;
+  /** Autor do rascunho ou, depois do envio, quem enviou. */
+  autor: Responsavel | null;
+  registradoEm: string | null;
+  /** Patologista que aprovou ou devolveu. */
+  revisadoPor: Responsavel | null;
+  revisadoEm: string | null;
+  motivoDevolucao: string | null;
+}
+
+/** Parecer de um caso (`GET /api/ap/microscopia/parecer`), com o mínimo do caso para validar a tela. */
+export interface ParecerCaso {
+  caso: Pick<CasoAp, 'numeroInterno' | 'tipoExame' | 'status' | 'etapaAtual'> & { etapaAtualDesde: string | null };
+  /** Maior versão; `null` quando o residente ainda não escreveu nada. */
+  atual: VersaoParecer | null;
+  versoes: VersaoParecer[];
 }

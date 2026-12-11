@@ -85,7 +85,7 @@ import EtiquetaFrasco from './EtiquetaFrasco.vue';
 import FichaHistorico from './FichaHistorico.vue';
 import FichaLaudo from './FichaLaudo.vue';
 import FichaTrabalho from './FichaTrabalho.vue';
-import type { CasoAp, DadosEtiquetaRecepcao, TipoImpressao } from '../../types/ap';
+import type { CasoAp, DadosEtiquetaRecepcao, RegistroEtapa, TipoImpressao, VersaoParecer } from '../../types/ap';
 
 const props = defineProps<{
   show: boolean;
@@ -113,9 +113,26 @@ const selecionarTodas = () => {
 /** Etiquetas pré-visualizadas e impressas: só as amostras marcadas, na ordem do caso. */
 const etiquetas = computed(() => amostras.value.filter((m) => selecionadas.value.includes(m.codigo)));
 
-/** Laudo final: último registro da Aprovação; sem ele (ou sem permissão) a folha não entra. */
+/** Laudo final: parecer aprovado do caso HP; sem ele (ou sem permissão) a folha não entra. */
 const laudo = computed(() => {
   if (!props.incluirLaudo || !props.caso) return null;
+  
+  // Novo fluxo: parecer aprovado (do endpoint de microscopia)
+  // Legado: último registro da etapa APROVACAO
+  // Preferir novo fluxo se disponível.
+  if (props.caso.parecerAprovado) {
+    const parecer = props.caso.parecerAprovado as VersaoParecer;
+    // Converter VersaoParecer para RegistroEtapa (são estruturas diferentes)
+    return {
+      etapa: 'APROVACAO',
+      titulo: 'Parecer aprovado',
+      campos: [],
+      texto: parecer.texto,
+      responsavel: parecer.revisadoPor ?? { login: '', nome: 'Desconhecido' },
+      registradoEm: parecer.revisadoEm ?? parecer.registradoEm ?? new Date().toISOString(),
+    } as RegistroEtapa;
+  }
+  
   return props.caso.registros.filter((r) => r.etapa === 'APROVACAO').at(-1) ?? null;
 });
 
