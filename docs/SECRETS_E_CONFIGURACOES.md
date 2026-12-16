@@ -23,6 +23,11 @@ Para garantir a **segurança da informação corporativa** e a **padronização 
 | `LOG_LEVEL` | Servidor | String | Sim | `info`, `debug`, `warning`, `error` |
 | `ALLOWED_ORIGINS` | Servidor | String | Sim | Domínios permitidos para CORS (ex: `*` ou `http://10.34.0.192`) |
 | `APP_DB_URL` | Banco Local | String | Sim | DSN do banco SQLite local (`sqlite+aiosqlite:///data/app.db`) |
+| `SOLICITACAO_CSV_PATH` | AGHU (dev) | String | Não | CSV exportado do AGHU, mantido fora do Git (padrão: `data/privado/solicitacoes.csv`) |
+| `AP_REQUEST_PROVIDER` | Recepção (dev) | String | Sim | `mock` (único provedor implementado; restrito a `development`/`test`) |
+| `AP_REQUEST_FIXTURE` | Recepção (dev) | String | Não | Carga inicial da Recepção: `demo` (padrão), `minimal` ou `csv` (lê `SOLICITACAO_CSV_PATH`) |
+| `AP_CSV_SEED_LIMITE` | Recepção (dev) | Int | Não | Com `csv`: máximo de solicitações distintas semeadas, as mais recentes (padrão: `200`, ≥ 1) |
+| `AP_CSV_SEED_DATA_INICIO` | Recepção (dev) | Data | Não | Com `csv`: semeia só solicitações a partir de `AAAA-MM-DD` (vazio = sem filtro) |
 | `POSTGRES_DSN` | AGHU | String | Não | DSN PostgreSQL do AGHU (`postgresql+asyncpg://user:pass@host:5432/db`) |
 | `ORACLE_DSN` | AGHU | String | Não | DSN Oracle do AGHU (`oracle+oracledb://user:pass@host:1521/service`) |
 | `AD_URL` | Segurança AD | String | Não* | Servidores de AD (`ldap://servidor-ad1.ebserhnet.ebserh.gov.br:389`). *Se vazio, ativa o Mock. |
@@ -32,6 +37,14 @@ Para garantir a **segurança da informação corporativa** e a **padronização 
 | `JWT_SECRET` | Criptografia | String | Sim | Chave forte usada para assinar Tokens JWT |
 | `JWT_EXP_HOURS` | Criptografia | Int | Sim | Validade do Access Token em horas (padrão: `24`) |
 | `REFRESH_TOKEN_EXP_DAYS` | Criptografia | Int | Sim | Validade do Cookie HttpOnly em dias (padrão: `30`) |
+
+### Carga inicial da Recepção (`AP_REQUEST_FIXTURE`)
+
+- `demo` / `minimal`: solicitações e casos inteiramente fictícios.
+- `csv`: no startup, lê `SOLICITACAO_CSV_PATH` com o mesmo mapeamento de `GET /api/solicitacoes`, pega as `AP_CSV_SEED_LIMITE` solicitações mais recentes (a partir de `AP_CSV_SEED_DATA_INICIO`, se informada) e as grava agrupadas por `<codigo>:<tipo>`. Se o arquivo não existir ou não puder ser lido, o backend **não sobe** (não há fallback para a fixture fictícia).
+- A carga é idempotente: só insere grupos que ainda não existem e nunca sobrescreve o estado local (recebimentos, devoluções etc.).
+- **Trocar de fixture não limpa o banco:** o que já foi semeado continua lá. Para recomeçar só com a nova carga, apague `data/app.db` antes de subir o backend — isso apaga **todo** o estado local da aplicação (casos, macroscopia, IHQ, laudos, usuários cadastrados etc.), não só a Recepção.
+- Use `csv` apenas em desenvolvimento, com o CSV fora do Git (`data/privado/`). Testes usam somente o CSV fictício de `tests/fixtures/`.
 
 ---
 
