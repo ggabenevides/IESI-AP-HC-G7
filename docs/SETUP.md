@@ -36,6 +36,20 @@ cp .env.example .env
 nano .env
 ```
 
+### Carga inicial da Recepção
+
+Em desenvolvimento, `AP_REQUEST_FIXTURE` define o que a Recepção mostra no modo API do frontend:
+
+| Valor | Carga |
+| :--- | :--- |
+| `demo` (padrão) | Solicitações e casos fictícios de demonstração |
+| `minimal` | Apenas solicitações fictícias aguardando recebimento |
+| `csv` | Solicitações do CSV do AGHU em `SOLICITACAO_CSV_PATH` (ex.: `data/privado/solicitacoes.csv`, fora do Git) |
+
+Com `csv`, ajuste também `AP_CSV_SEED_LIMITE` (padrão `200` solicitações, as mais recentes) e, se quiser, `AP_CSV_SEED_DATA_INICIO` (`AAAA-MM-DD`). Se o arquivo não existir ou não puder ser lido, o backend não sobe e mostra o motivo. Reiniciar não duplica solicitações.
+
+> **Ao trocar de fixture**, os dados já semeados continuam no banco. Para começar do zero, pare o backend e apague `data/app.db`. Atenção: isso apaga **todo** o estado local (casos, macroscopia, IHQ, laudos, usuários cadastrados), não só a Recepção.
+
 ---
 
 ## 2. Configuração do Frontend
