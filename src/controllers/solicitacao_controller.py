@@ -209,6 +209,70 @@ async def listar_solicitacoes(
     return resultado
 
 
+def _limpar(valor: Optional[str]) -> str:
+    """Remove caracteres invisíveis e espaços nas pontas (equivale a `limparTextoAghu` do front)."""
+    return _texto_limpo({"v": valor}, "v")
+
+
+def _distintos(valores: List[str]) -> str:
+    """Valores distintos e não vazios, na ordem em que aparecem, unidos por ", "."""
+    return ", ".join(dict.fromkeys(v.strip() for v in valores if v.strip()))
+
+
+def _chave_amostra(amostra: Dict[str, Any]) -> Tuple[int, int, str]:
+    """Ordena amostras pelo número (numérico quando possível, depois textual)."""
+    numero = amostra["numeroAmostra"]
+    return (0, int(numero), numero) if numero.isdigit() else (1, 0, numero)
+
+
+def agrupar_para_recepcao(itens: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Agrupa itens já mapeados (um por amostra) no contrato `SolicitacaoAghu` da Recepção.
+
+    Mesmo `codigoSolicitacao` + mesmo tipo de exame → um grupo `<codigo>:<TIPO>` com suas
+    amostras, espelhando `agruparSolicitacoes` de `frontend/src/services/ap/http/solicitacaoApi.ts`.
+    """
+    grupos: Dict[str, Dict[str, Any]] = {}
+    for item in itens:
+        codigo = _limpar(item["codigoSolicitacao"])
+        tipo = item["tipoExameSugerido"]
+        grupo_id = f"{codigo}:{tipo}"
+        grupo = grupos.get(grupo_id)
+        if grupo is None:
+            grupo = {
+                "id": grupo_id,
+                "codigoSolicitacao": codigo,
+                "prontuario": _limpar(item.get("prontuario")),
+                "nomePaciente": _limpar(item.get("nomePaciente")),
+                "dataNascimento": (item.get("dataNascimento") or "")[:10],
+                "origem": item.get("origem"),
+                "unidade": _limpar(item.get("unidade")),
+                "especialidade": _limpar(item.get("especialidade")),
+                "dataSolicitacao": (item.get("dataSolicitacao") or "")[:10],
+                "siglaExame": "",
+                "nomeExame": "",
+                "tipoExameSugerido": tipo,
+                "informacoesClinicas": (item.get("informacoesClinicas") or "").strip(),
+                "amostras": [],
+                "situacaoRecepcao": SITUACAO_RECEPCAO_INICIAL,
+            }
+            grupos[grupo_id] = grupo
+        sigla = _limpar(item.get("siglaExame")).upper()
+        grupo["amostras"].append({
+            "numeroAmostra": _limpar(item.get("numeroAmostra")),
+            "siglaExame": sigla,
+            "nomeExame": _limpar(item.get("nomeExame")) or sigla,
+            "descricaoMaterial": _limpar(item.get("descricaoMaterial")),
+            "codStatusItem": _limpar(item.get("codStatusItem")).upper(),
+            "statusItemDescricao": _limpar(item.get("statusAghuDescricao")),
+        })
+
+    for grupo in grupos.values():
+        grupo["amostras"].sort(key=_chave_amostra)
+        grupo["siglaExame"] = _distintos([a["siglaExame"] for a in grupo["amostras"]])
+        grupo["nomeExame"] = _distintos([a["nomeExame"] for a in grupo["amostras"]])
+    return list(grupos.values())
+
+
 async def obter_solicitacao(
     codigo: str,
     provider: SolicitacaoProviderInterface,

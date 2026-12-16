@@ -13,11 +13,31 @@ from .resources.database import DatabaseManager, Base
 from .config import settings
 from .providers.fixtures.reception_requests import carregar_estado_demo, solicitacoes_ficticias
 from .providers.implementations.reception_sqlite_provider import ReceptionSqliteProvider
+from .providers.implementations.solicitacao_csv_provider import SolicitacaoCsvProvider
+from .controllers.solicitacao_controller import agrupar_para_recepcao, listar_solicitacoes
 from .providers.implementations.caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
 from .providers.implementations.ihq_sqlite_provider import IhqSqliteProvider
 from .providers.implementations.macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 from .auth.auth import identidade_mock_disponivel
 from .auth.user_registry import seed_mock_authorization
+
+async def _semear_recepcao_do_csv(provider: ReceptionSqliteProvider) -> None:
+    """Semeia a Recepção com as solicitações mais recentes do CSV do AGHU (idempotente).
+
+    Raises:
+        RuntimeError: se o arquivo não existir ou não puder ser lido; o startup é abortado.
+    """
+    csv_provider = SolicitacaoCsvProvider(csv_path=settings.SOLICITACAO_CSV_PATH)
+    itens = await listar_solicitacoes(
+        csv_provider,
+        limite=settings.AP_CSV_SEED_LIMITE,
+        data_inicio=settings.AP_CSV_SEED_DATA_INICIO,
+    )
+    grupos = agrupar_para_recepcao(itens)
+    await provider.seed_solicitacoes(grupos)
+    # Só caminho e contagens: nenhum dado de paciente no log.
+    print(f"Recepção semeada a partir do CSV ({settings.SOLICITACAO_CSV_PATH}): {len(grupos)} grupo(s) de exame.")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -54,6 +74,8 @@ async def lifespan(app: FastAPI):
             provider = ReceptionSqliteProvider(session)
             if settings.AP_REQUEST_FIXTURE == "demo":
                 await provider.seed_demo_state(carregar_estado_demo())
+            elif settings.AP_REQUEST_FIXTURE == "csv":
+                await _semear_recepcao_do_csv(provider)
             else:
                 await provider.seed_solicitacoes(solicitacoes_ficticias())
 

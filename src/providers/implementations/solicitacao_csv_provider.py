@@ -17,13 +17,19 @@ class SolicitacaoCsvProvider(SolicitacaoProviderInterface):
         """Carrega o CSV em memória.
 
         Raises:
-            RuntimeError: se o arquivo não existir.
+            RuntimeError: se o arquivo não existir ou não puder ser lido como CSV UTF-8.
         """
         self.csv_path = csv_path
         if not os.path.isfile(csv_path):
             raise RuntimeError(f"Arquivo CSV de solicitações não encontrado em: {csv_path}")
 
-        df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, encoding="utf-8")
+        try:
+            df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, encoding="utf-8")
+        except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError, OSError) as erro:
+            # Só o tipo do erro: a mensagem do parser pode citar conteúdo das linhas.
+            raise RuntimeError(
+                f"Não foi possível ler o CSV de solicitações em {csv_path} ({type(erro).__name__})."
+            ) from erro
         df.columns = [str(c).strip() for c in df.columns]
         self._registros: List[Dict[str, Any]] = [
             {
