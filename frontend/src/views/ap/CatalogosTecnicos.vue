@@ -217,13 +217,20 @@
           <input
             id="coloracao-codigo"
             v-model="formColoracao.codigo"
-            class="form-control uppercase"
+            class="form-control uppercase disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
             maxlength="60"
             placeholder="ex.: ORCEINA ou PAS_DIASTASE"
             autocomplete="off"
+            :readonly="Boolean(coloracaoAtual)"
+            :disabled="Boolean(coloracaoAtual)"
           />
           <p class="mt-1 text-xs text-gray-500">
-            Letras sem acento, números e sublinhado (_). H&amp;E (HE) é implícita e não deve ser cadastrada.
+            <template v-if="coloracaoAtual">
+              O código é imutável após o cadastro para preservar cassetes e lâminas já gravados.
+            </template>
+            <template v-else>
+              Letras sem acento, números e sublinhado (_). H&amp;E (HE) é implícita e não deve ser cadastrada.
+            </template>
           </p>
         </div>
         <div>
@@ -238,7 +245,7 @@
           />
         </div>
         <Alert v-if="coloracaoAtual" variant="info">
-          Alterar o código ou o nome não modifica cassetes nem lâminas já gravados anteriormente.
+          O código permanece fixo após a criação. Editar o nome não modifica cassetes nem lâminas já gravados.
         </Alert>
         <Alert v-if="erroFormColoracao" variant="danger">{{ erroFormColoracao }}</Alert>
       </form>
@@ -419,21 +426,32 @@ function fecharColoracao(): void {
 }
 
 async function salvarColoracao(): Promise<void> {
-  if (!formColoracao.codigo.trim() || !formColoracao.nome.trim()) {
+  if (coloracaoAtual.value) {
+    if (!formColoracao.nome.trim()) {
+      erroFormColoracao.value = 'Informe o nome da coloração especial.';
+      return;
+    }
+  } else if (!formColoracao.codigo.trim() || !formColoracao.nome.trim()) {
     erroFormColoracao.value = 'Informe o código e o nome da coloração especial.';
     return;
   }
   salvandoColoracao.value = true;
   erroFormColoracao.value = null;
   try {
-    const payload = {
-      codigo: formColoracao.codigo,
-      nome: formColoracao.nome,
-    };
     if (coloracaoAtual.value) {
-      await catalogoService.atualizarColoracao(coloracaoAtual.value.id, payload, responsavel.value);
+      await catalogoService.atualizarColoracao(
+        coloracaoAtual.value.id,
+        { nome: formColoracao.nome },
+        responsavel.value,
+      );
     } else {
-      await catalogoService.criarColoracao(payload, responsavel.value);
+      await catalogoService.criarColoracao(
+        {
+          codigo: formColoracao.codigo,
+          nome: formColoracao.nome,
+        },
+        responsavel.value,
+      );
     }
     toast.success(coloracaoAtual.value ? 'Coloração especial atualizada.' : 'Coloração especial criada.');
     modalColoracaoAberto.value = false;

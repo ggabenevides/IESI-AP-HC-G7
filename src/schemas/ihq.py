@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from fastapi import UploadFile
 from pydantic import Field
 
 from .reception import PayloadRecepcao
@@ -84,3 +85,13 @@ class NaoConformidadeIhqInput(PayloadRecepcao):
     codigo_interno_ihq: str = Field(min_length=1, max_length=40)
     motivo: str = Field(min_length=1, max_length=60)
     justificativa: str | None = Field(default=None, max_length=2000)
+
+
+class RegistrarRetornoExternoIhqForm(PayloadRecepcao):
+    """Formulário `multipart/form-data` do retorno externo da IHQ (aliases camelCase no OpenAPI)."""
+
+    codigo_interno_ihq: str = Field(alias="codigoInternoIhq")
+    rodada_id: int = Field(alias="rodadaId")
+    recebida_em: str = Field(alias="recebidaEm")
+    observacao: str | None = None
+    arquivo: UploadFile

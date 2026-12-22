@@ -14,6 +14,7 @@ from ..providers.interfaces.catalogo_provider_interface import CatalogoProviderI
 from ..resources.database import get_app_db_session
 from ..schemas.catalogo import (
     AnticorpoInput,
+    AtualizarColoracaoEspecialInput,
     ColoracaoEspecialInput,
     SituacaoCatalogoInput,
 )
@@ -154,15 +155,18 @@ async def criar_coloracao(
 @router.put("/catalogos/coloracoes/{coloracao_id}")
 async def atualizar_coloracao(
     coloracao_id: int,
-    entrada: ColoracaoEspecialInput,
+    entrada: AtualizarColoracaoEspecialInput,
     request: Request,
     usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_GERENCIAR_CATALOGOS)),
     deps: _Dependencias = Depends(),
 ) -> dict[str, Any]:
-    """Atualiza uma coloração especial sem alterar cassetes ou lâminas já gravados."""
+    """Atualiza o nome de uma coloração especial mantendo seu `codigo` imutável."""
     try:
         return await deps.controller.atualizar_coloracao(
-            coloracao_id, entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
+            coloracao_id,
+            entrada.model_dump(by_alias=True, exclude_unset=True),
+            usuario,
+            _ip_origem(request),
         )
     except IntegrityError as erro:
         await _conflito_integridade(deps.session, erro)

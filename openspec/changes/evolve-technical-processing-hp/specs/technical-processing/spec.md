@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Confirmação e ajuste de rota e observações na bancada
-`GET /api/ap/processamento/bancada?numero=` SHALL manter `macroscopia.rotaProcessamento` e retornar a rota confirmada/ajustada e as observações técnicas registradas no Processamento. `PUT /api/ap/processamento/bancada` (`processamento:registrar`) SHALL salvar `rota` (`HISTOTECNICO` | `MANUAL`) e `observacao` (opcional, até 2000 caracteres) enquanto a ocorrência estiver editável, respondendo 409 após conclusão e 403 sem permissão.
+`GET /api/ap/processamento/bancada?numero=` SHALL expor `macroscopia.rotaProcessamento` junto da rota e observações salvas no Processamento. `PUT /api/ap/processamento/bancada` (`processamento:registrar`) SHALL salvar `rota` (`HISTOTECNICO` | `MANUAL`) e `observacao` opcional na ocorrência editável (`400` em falha de schema/enum, `409` após conclusão e `403` sem permissão).
 
 #### Scenario: Salvamento de rota e observações na bancada editável
 - **WHEN** um usuário com `processamento:registrar` envia `PUT /api/ap/processamento/bancada` com `numeroInterno`, `rota = "MANUAL"` e `observacao` para um caso HP em andamento
@@ -14,7 +14,7 @@
 - **AND** um usuário sem `processamento:registrar` recebe 403
 
 ### Requirement: Rota obrigatória, observações e auditoria na conclusão
-`POST /api/ap/processamento/conclusao` (`processamento:concluir`) SHALL aceitar `rota` (`HISTOTECNICO` | `MANUAL`, pré-preenchida pela Macroscopia ou salva na bancada) e `observacao` opcional (até 2000 caracteres), exigindo uma rota efetiva para concluir (422 se ausente). Quando a rota efetiva diferir da sugerida na Macroscopia, o sistema SHALL registrar explicitamente antes e depois em `audit_logs` (`NEGOCIO_CLINICO`).
+`POST /api/ap/processamento/conclusao` (`processamento:concluir`) SHALL aceitar `rota` (`HISTOTECNICO` | `MANUAL`; `400` fora do enum) e `observacao` opcional, exigindo uma rota efetiva para concluir (`422` se indisponível). Quando a rota efetiva diferir da sugerida na Macroscopia, SHALL auditar antes e depois em `audit_logs` (`NEGOCIO_CLINICO`).
 
 #### Scenario: Alteração da rota em relação à Macroscopia auditada antes e depois
 - **WHEN** a Macroscopia sugeriu `HISTOTECNICO` e o técnico ajusta a rota para `MANUAL` (via bancada ou conclusão) e conclui o Processamento

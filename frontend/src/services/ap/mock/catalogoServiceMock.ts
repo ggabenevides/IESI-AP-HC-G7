@@ -7,6 +7,7 @@ import type {
   AnticorpoCatalogo,
   AnticorpoCatalogoItem,
   AnticorpoInput,
+  AtualizarColoracaoEspecialInput,
   ColoracaoEspecial,
   ColoracaoEspecialInput,
   ColoracaoEspecialItem,
@@ -250,13 +251,28 @@ export const catalogoServiceMock: CatalogoService = {
     return copia(criada);
   },
 
-  async atualizarColoracao(id, input, usuario) {
+  async atualizarColoracao(id, input: AtualizarColoracaoEspecialInput, usuario) {
     await latencia();
     const existente = coloracoes.find((item) => item.id === id);
     if (!existente) throw new ServiceError(404, 'Coloração especial não encontrada.');
+    if (
+      input.codigo !== undefined &&
+      normalizarCodigoColoracao(input.codigo) !== normalizarCodigoColoracao(existente.codigo)
+    ) {
+      throw new ServiceError(422, 'O código da coloração é imutável após o cadastro.');
+    }
+    const nome = limparEspacos(input.nome);
+    if (!nome) {
+      throw new ServiceError(422, 'Informe o nome da coloração especial.');
+    }
+    const duplicadoNome = coloracoes.find(
+      (item) => item.id !== id && limparEspacos(item.nome).toLowerCase() === nome.toLowerCase(),
+    );
+    if (duplicadoNome) {
+      throw new ServiceError(409, `Já existe uma coloração especial cadastrada com o nome “${duplicadoNome.nome}”.`);
+    }
     const anterior = copia(existente);
-    const campos = validarColoracao(input, id);
-    Object.assign(existente, campos, { atualizadoPor: usuario, atualizadoEm: agoraIso() });
+    Object.assign(existente, { nome, atualizadoPor: usuario, atualizadoEm: agoraIso() });
     registrarAuditoria(
       usuario,
       'COLORACAO_ESPECIAL_ALTERADA',

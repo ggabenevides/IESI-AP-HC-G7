@@ -310,6 +310,111 @@ def test_retorno_externo_valida_pdf_e_rejeita_rodada_interna(demo_client, tmp_pa
     assert list(docs_dir.iterdir()) == []
 
 
+def test_retorno_externo_rejeita_recebida_em_futura_ou_anterior_a_enviada_em(
+    demo_client, tmp_path, monkeypatch
+):
+    """IHQ-0004: bloqueia recebidaEm no futuro e recebidaEm anterior a enviadaEm com HTTP 422."""
+    client = demo_client
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("src.config.settings.AP_DOCUMENTS_DIR", str(docs_dir))
+    ihq_headers = _headers(client, "ihq")
+
+    # Conclui Rodada 1 interna de IH-0003/26 e envia Rodada 2 externa com enviadaEm explícita.
+    bancada = client.get(BANCADA_IHQ, params={"codigo": "IH-0003/26"}, headers=ihq_headers).json()
+    bloco = bancada["blocosDisponiveis"][0]["codigo"]
+    anticorpo_id = bancada["catalogoAnticorpos"][0]["id"]
+    rodada1 = bancada["rodadas"][0]
+    assert (
+        client.put(
+            RODADAS_IHQ,
+            json={
+                "codigoInternoIhq": "IH-0003/26",
+                "rodadaId": rodada1["id"],
+                "anticorpos": [
+                    {"anticorpoId": a["anticorpoId"], "status": "EXECUTADO"}
+                    for a in rodada1["anticorpos"]
+                ],
+            },
+            headers=ihq_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            CONCLUSAO_RODADA_IHQ,
+            json={"codigoInternoIhq": "IH-0003/26", "rodadaId": rodada1["id"]},
+            headers=ihq_headers,
+        ).status_code
+        == 200
+    )
+    envio = client.post(
+        RODADAS_EXTERNAS_IHQ,
+        json={
+            "codigoInternoIhq": "IH-0003/26",
+            "blocosSelecionados": [bloco],
+            "anticorpoIds": [anticorpo_id],
+            "enviadaEm": "2026-12-20T10:00:00Z",
+        },
+        headers=ihq_headers,
+    )
+    assert envio.status_code == 201, envio.text
+    rodada_ext_id = str(envio.json()["rodada"]["id"])
+
+    # 1. recebidaEm futura -> 422
+    futura = client.post(
+        RETORNO_EXTERNO_IHQ,
+        data={
+            "codigoInternoIhq": "IH-0003/26",
+            "rodadaId": rodada_ext_id,
+            "recebidaEm": "2027-06-01T10:00:00Z",
+        },
+        files={"arquivo": ("laudo.pdf", PDF_VALIDO, "application/pdf")},
+        headers=ihq_headers,
+    )
+    assert futura.status_code == 422
+    assert futura.json()["detail"] == "A data de recebimento não pode ser futura."
+
+    # 2. recebidaEm anterior a enviadaEm -> 422
+    anterior = client.post(
+        RETORNO_EXTERNO_IHQ,
+        data={
+            "codigoInternoIhq": "IH-0003/26",
+            "rodadaId": rodada_ext_id,
+            "recebidaEm": "2026-12-20T09:59:00Z",
+        },
+        files={"arquivo": ("laudo.pdf", PDF_VALIDO, "application/pdf")},
+        headers=ihq_headers,
+    )
+    assert anterior.status_code == 422
+    assert anterior.json()["detail"] == "A data de recebimento não pode ser anterior à data de envio."
+
+    # Nenhum arquivo órfão foi gravado e a rodada permanece AGUARDANDO_RESULTADO.
+    assert list(docs_dir.iterdir()) == []
+    bancada_depois = client.get(
+        BANCADA_IHQ, params={"codigo": "IH-0003/26"}, headers=ihq_headers
+    ).json()
+    assert bancada_depois["rodadas"][-1]["status"] == "AGUARDANDO_RESULTADO"
+
+
+def test_openapi_retorno_externo_documenta_campos_camelcase_em_multipart(client):
+    """OpenAPI de POST /api/ap/ihq/rodadas/retorno-externo expõe exatamente os aliases camelCase."""
+    spec = client.get("/openapi.json").json()
+    op = spec["paths"][RETORNO_EXTERNO_IHQ]["post"]
+    schema_multipart = op["requestBody"]["content"]["multipart/form-data"]["schema"]
+    if "$ref" in schema_multipart:
+        nome_schema = schema_multipart["$ref"].rsplit("/", 1)[-1]
+        schema_multipart = spec["components"]["schemas"][nome_schema]
+    propriedades = schema_multipart["properties"]
+    obrigatorios = set(schema_multipart.get("required") or [])
+    for campo in ("codigoInternoIhq", "rodadaId", "recebidaEm", "arquivo"):
+        assert campo in propriedades, propriedades
+        assert campo in obrigatorios, obrigatorios
+    assert "observacao" in propriedades
+    for snake in ("codigo_interno_ihq", "rodada_id", "recebida_em"):
+        assert snake not in propriedades
+
+
 def test_retorno_externo_faz_rollback_fisico_quando_auditoria_falha(
     demo_client, tmp_path, monkeypatch
 ):

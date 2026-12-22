@@ -78,6 +78,11 @@ function codigosIhq(): string[] {
   return db.casos.flatMap((c) => c.ihqs.map((i) => i.codigoInternoIhq));
 }
 
+/** Códigos de todos os materiais ativos na árvore do caso (amostra, cassete e lâmina). */
+function codigosMateriaisCaso(itens: ItemMaterial[]): string[] {
+  return itens.flatMap((item) => [item.codigo, ...codigosMateriaisCaso(item.filhos ?? [])]);
+}
+
 export const casoServiceMock: CasoService = {
   async listar(): Promise<CasoAp[]> {
     await latencia();
@@ -373,6 +378,9 @@ export const casoServiceMock: CasoService = {
       throw new ServiceError(422, 'Patologista informado não existe, está inativo ou não possui perfil PATOLOGISTA_PRECEPTOR.');
     }
     const anterior = caso.patologistaDesignado ?? null;
+    if (anterior && anterior.login.trim().toLowerCase() === escolhido.login.trim().toLowerCase()) {
+      return montarCaso(caso);
+    }
     caso.patologistaDesignado = { login: escolhido.login, nome: escolhido.nome };
     registrarHistorico(
       caso,
@@ -405,11 +413,17 @@ export const casoServiceMock: CasoService = {
           c.solicitacao.codigoSolicitacao,
           // IHQ vinculadas: o código da solicitação delas também leva ao caso de origem
           ...c.ihqs.map((i) => i.solicitacaoAghuCodigo),
+          // Etiquetas de materiais (cassete e lâmina) levam direto ao caso na busca global
+          ...codigosMateriaisCaso(c.materiais ?? []),
         ].some((campo) => normalizarTexto(campo).includes(alvo)),
       )
       .sort((a, b) => {
         const exato = (c: CasoAp) =>
-          normalizarTexto(c.numeroInterno) === alvo || normalizarTexto(c.solicitacao.codigoSolicitacao) === alvo ? 0 : 1;
+          normalizarTexto(c.numeroInterno) === alvo ||
+          normalizarTexto(c.solicitacao.codigoSolicitacao) === alvo ||
+          codigosMateriaisCaso(c.materiais ?? []).some((cod) => normalizarTexto(cod) === alvo)
+            ? 0
+            : 1;
         const exatoA = exato(a);
         const exatoB = exato(b);
         return exatoA - exatoB || b.dataEntradaSap.localeCompare(a.dataEntradaSap);

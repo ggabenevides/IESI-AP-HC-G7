@@ -519,6 +519,30 @@ class ProcessamentoController(EtapaSetorController):
                 "MACROSCOPIA",
                 observacao_retorno("RETORNO_ERRO_PROCESSAMENTO", resumo_retorno),
             )
+            if self._macroscopia is not None:
+                ultimo_macro = await self.macroscopia.buscar_ultimo_concluido(numero)
+                if ultimo_macro is not None:
+                    descricoes_rascunho = [
+                        {chave: valor for chave, valor in item.items() if chave != "cassetes"}
+                        for item in (ultimo_macro.get("descricoesAmostras") or [])
+                    ]
+                    await self.macroscopia.criar(
+                        numero,
+                        nova_ocorrencia["id"],
+                        {
+                            "situacao": "RASCUNHO",
+                            "tipoMaterial": ultimo_macro.get("tipoMaterial"),
+                            "pesoGramas": ultimo_macro.get("pesoGramas"),
+                            "medidas": ultimo_macro.get("medidas"),
+                            "sobraEmFixador": ultimo_macro.get("sobraEmFixador"),
+                            "rotaProcessamento": ultimo_macro.get("rotaProcessamento"),
+                            "descricoesAmostras": descricoes_rascunho,
+                            "descricaoMacroscopica": ultimo_macro.get("descricaoMacroscopica"),
+                            "responsavel": ultimo_macro.get("responsavel") or responsavel,
+                            "atualizadoEm": agora,
+                        },
+                    )
+                await self.macroscopia.reatribuir_cassetes_ativos(numero, nova_ocorrencia["id"])
             caso.update({
                 "status": STATUS_CASO_POR_ETAPA["MACROSCOPIA"],
                 "etapaAtual": "MACROSCOPIA",

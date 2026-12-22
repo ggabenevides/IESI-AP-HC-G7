@@ -54,7 +54,8 @@ Motivação e escopo de negócio constam em `proposal.md` (decisão oficial do H
   - Busca (`busca`) aplicada de forma tolerante a caixa e acentos (reaproveitando normalização NFD + maiúsculas, padrão já usado em `ihq_controller.py`), filtrando `nome`/`sigla`/`descricao` em anticorpos e `codigo`/`nome` em colorações.
 - **Schemas:** `src/schemas/catalogo.py` herdando `PayloadRecepcao` (aliases camelCase):
   - `AnticorpoInput` (`nome`, `sigla`, `descricao`, `disponivel_internamente_padrao = True`)
-  - `ColoracaoEspecialInput` (`codigo`, `nome`)
+  - `ColoracaoEspecialInput` (`codigo`, `nome` — usado no `POST`)
+  - `AtualizarColoracaoEspecialInput` (`nome` obrigatório e `codigo` opcional — usado no `PUT`, que mantém `codigo` imutável)
   - `SituacaoCatalogoInput` (`ativo: bool`)
 - **Controller:** `CatalogoController` (`src/controllers/catalogo_controller.py`) recebendo `CatalogoProviderInterface` e `AsyncSession`.
 - **Router:** `src/routers/catalogos.py`, `APIRouter(prefix="/api/ap", tags=["Catálogos técnicos"], dependencies=[Depends(auth_handler.decode_token)])`, registrado em `src/main.py`.
@@ -114,7 +115,7 @@ Motivação e escopo de negócio constam em `proposal.md` (decisão oficial do H
 
 ## Risks / Trade-offs
 
-- **[Edição do `codigo` de uma coloração já usada em cassetes/lâminas antigos]** → Como cassetes e lâminas armazenam o `codigo` em JSON (`coloracoesEspeciais` / `coloracao`), alterar o `codigo` de uma coloração já utilizada desvincula a resolução futura do nome legível (caindo no fallback do código literal). Mitigação: exibir alerta orientativo no modal de edição de coloração informando que alterar o código não modifica registros anteriores, e manter fallback seguro (`nomes[codigo] ?? codigo`) em todas as exibições.
+- **[Edição do `codigo` de uma coloração já usada em cassetes/lâminas antigos]** → Como cassetes e lâminas armazenam o `codigo` em JSON (`coloracoesEspeciais` / `coloracao`), permitir editar `codigo` desvincularia lâminas já gravadas ou permitiria recadastrar o código antigo com outro nome. Mitigação: tornar `codigo` imutável após o `POST` (`PUT /api/ap/catalogos/coloracoes/{id}` responde `422` se `codigo` for enviado com valor diferente do atual e atualiza apenas `nome`), desabilitando o campo `Código` no modal de edição do frontend.
 - **[Quebra de testes legados que assumiam lista fixa ou ausência de permissão]** → `tests/test_ihq_api.py:259` falha se não for atualizado quando `ihq:gerenciar_catalogos` for reintroduzida. Mitigação: atualizar explicitamente esse teste no mesmo change e rodar toda a suíte `uv run pytest`.
 - **[Divergência entre banco Alembic e `create_all` em testes]** → Se `ap_coloracoes_especiais` só fosse populada pela migração Alembic, os testes existentes de Macroscopia e Processamento (`test_macroscopia_api.py`, `test_processamento_api.py`) falhariam por não encontrar `GIEMSA`, `PAS` etc. Mitigação: executar `garantir_coloracoes_iniciais()` de forma idempotente tanto na migração Alembic quanto no `lifespan` de `development`/`test`/`testing`.
 - **[Divergência entre modo HTTP e modo mock no frontend]** → Se `macroscopiaServiceMock` e `processamentoServiceMock` continuassem lendo a constante estática `CATALOGO_COLORACOES`, novos cadastros não refletiriam no modo mock. Mitigação: centralizar o estado mock dos catálogos em `catalogoServiceMock.ts` e consumi-lo nos mocks de IHQ, Macroscopia e Processamento.

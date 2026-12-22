@@ -288,13 +288,36 @@ class CatalogoController:
         usuario: dict[str, Any],
         ip: str | None,
     ) -> dict[str, Any]:
-        """Edita coloração especial sem alterar cassetes ou lâminas já gravados."""
+        """Edita o nome da coloração especial mantendo `codigo` imutável após o cadastro."""
         anterior = await self._coloracao_existente(coloracao_id)
-        campos = await self._validar_coloracao(entrada, coloracao_id=coloracao_id)
+        if "codigo" in entrada and entrada.get("codigo") is not None:
+            codigo_informado = _normalizar_codigo_coloracao(entrada.get("codigo"))
+            codigo_atual = _normalizar_codigo_coloracao(anterior["codigo"])
+            if codigo_informado != codigo_atual:
+                raise HTTPException(
+                    status_code=422,
+                    detail="O código da coloração é imutável após o cadastro.",
+                )
+
+        nome = _normalizar_espacos(entrada.get("nome"))
+        if not nome:
+            raise HTTPException(
+                status_code=422, detail="Informe o nome da coloração especial."
+            )
+        chave_nome = nome.casefold()
+        for existente in await self.provider.listar_coloracoes(incluir_desativados=True):
+            if existente["id"] == coloracao_id:
+                continue
+            if _normalizar_espacos(existente["nome"]).casefold() == chave_nome:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Já existe uma coloração especial cadastrada com o nome “{existente['nome']}”.",
+                )
+
         atualizado = await self.provider.atualizar_coloracao(
             coloracao_id,
             {
-                **campos,
+                "nome": nome,
                 "atualizadoPor": responsavel_autenticado(usuario),
                 "atualizadoEm": agora_iso(),
             },

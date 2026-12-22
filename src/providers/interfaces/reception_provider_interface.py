@@ -43,6 +43,10 @@ class ReceptionProviderInterface(ABC):
     async def buscar_caso(self, numero: str) -> dict[str, Any] | None:
         """Consulta caso por número interno."""
 
+    async def buscar_caso_por_item_material(self, codigo_item: str) -> dict[str, Any] | None:
+        """Localiza o caso proprietário de um item de material ativo (`ap_itens_material.codigo`)."""
+        return None
+
     @abstractmethod
     async def salvar_caso(self, payload: dict[str, Any]) -> None:
         """Insere ou atualiza o agregado de caso."""

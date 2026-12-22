@@ -29,15 +29,20 @@ O sistema SHALL disponibilizar à Coordenação endpoints administrativos em `/a
 - **AND** a desativação responde `200` com `ativo = false`, retirando-o do catálogo ativo da bancada de IHQ
 
 ### Requirement: Gestão administrativa de colorações especiais
-O sistema SHALL disponibilizar à Coordenação endpoints administrativos em `/api/ap/catalogos/coloracoes` para listar (`GET` com filtros opcionais `busca` e `incluirDesativados`), criar (`POST`), editar (`PUT /{id}`) e desativar/reativar (`PATCH /{id}/situacao`) colorações especiais. A coloração `H&E` (`HE`) SHALL permanecer implícita e SHALL ser recusada com `422` se informada no cadastro ou edição.
+O sistema SHALL expor em `/api/ap/catalogos/coloracoes` listagem (`GET`), criação (`POST`), edição de nome (`PUT /{id}`) e ativação/desativação (`PATCH /{id}/situacao`). A coloração `HE` permanece implícita (`422` no cadastro) e `codigo` SHALL ser imutável após o `POST` (`422` se alterado no `PUT`), preservando cassetes e lâminas existentes.
 
 #### Scenario: Cadastro de nova coloração especial
 - **WHEN** a Coordenação envia `POST /api/ap/catalogos/coloracoes` com código e nome válidos
 - **THEN** o sistema cria a coloração ativa com código normalizado em maiúsculas e responde `201`
 - **AND** a nova coloração passa a ser retornada imediatamente em `GET /api/ap/catalogos/coloracoes/ativas`
 
+#### Scenario: Imutabilidade do código na edição de coloração especial
+- **WHEN** a Coordenação envia `PUT /api/ap/catalogos/coloracoes/{id}` informando um `codigo` diferente do código atual (comparação normalizada/case-insensitive)
+- **THEN** o servidor responde `422` com `"O código da coloração é imutável após o cadastro."` e não altera a coluna `codigo`
+- **AND** quando `codigo` é omitido ou igual ao atual, o servidor atualiza apenas `nome` e responde `200`, preservando o nome resolvido em lâminas e cassetes existentes
+
 #### Scenario: Tentativa de cadastrar H&E
-- **WHEN** a Coordenação tenta criar ou editar uma coloração especial com código `HE` (em qualquer caixa ou com espaços extras)
+- **WHEN** a Coordenação tenta criar uma coloração especial com código `HE` (em qualquer caixa ou com espaços extras)
 - **THEN** o servidor responde `422` informando que H&E é implícita e não integra o catálogo de colorações especiais
 
 ### Requirement: Consulta de colorações especiais ativas pelas bancadas
@@ -49,7 +54,12 @@ O sistema SHALL disponibilizar `GET /api/ap/catalogos/coloracoes/ativas` retorna
 - **AND** continua visível na listagem administrativa quando `incluirDesativados=true`
 
 ### Requirement: Unicidade case-insensitive e validação de entrada
-O sistema SHALL rejeitar com HTTP `409` (`{"detail": "..."}`) a criação ou edição que produza duplicidade de `nome` em anticorpos, ou duplicidade de `nome` ou `codigo` em colorações especiais, comparando de forma insensível a maiúsculas/minúsculas e ignorando espaços extras nas extremidades ou duplicados internamente, inclusive contra registros desativados. Campos obrigatórios ausentes ou inválidos SHALL responder `422`.
+O sistema SHALL rejeitar com HTTP `409` duplicidade de `nome` em anticorpos ou de `nome`/`codigo` em colorações especiais (case-insensitive e ignorando espaços extras, inclusive desativados). Falhas estruturais de schema SHALL responder `400`, e violações de negócio nos controllers SHALL responder `422`.
+
+#### Scenario: Falha estrutural versus violação de regra de negócio
+- **WHEN** um cliente omite campo obrigatório no payload JSON ou excede o limite do schema
+- **THEN** o servidor responde `400` pelo tratador global de validação
+- **AND** quando envia texto em branco após normalização, formato inválido de código, `HE` ou alteração de `codigo` no `PUT`, responde `422`
 
 #### Scenario: Duplicidade de anticorpo com caixa e espaços diferentes
 - **WHEN** já existe o anticorpo `"Ki-67"` (ativo ou desativado) e a Coordenação envia `"  ki-67  "`
@@ -82,7 +92,7 @@ Toda mutação em anticorpos ou colorações especiais (`POST`, `PUT`, `PATCH /s
 - **THEN** a alteração do catálogo não é confirmada no banco
 
 ### Requirement: Tela administrativa de catálogos técnicos
-O frontend SHALL disponibilizar a tela `/configuracoes/catalogos` com duas abas — **"Anticorpos (IHQ)"** e **"Colorações especiais"** — oferecendo, em cada aba, busca textual, alternador **"Mostrar desativados"**, criação/edição via modal e ativação/desativação lógica. A tela SHALL NOT exibir aba ou controles de laboratórios externos.
+O frontend SHALL disponibilizar a tela `/configuracoes/catalogos` com duas abas — **"Anticorpos (IHQ)"** e **"Colorações especiais"** — oferecendo, em cada aba, busca textual, alternador **"Mostrar desativados"**, criação/edição via modal (mantendo o campo `Código` somente leitura/desabilitado na edição de coloração especial e enviando apenas `nome` no `PUT`) e ativação/desativação lógica. A tela SHALL NOT exibir aba ou controles de laboratórios externos.
 
 #### Scenario: Alternância entre abas e gestão na interface
 - **WHEN** um usuário com `ihq:gerenciar_catalogos` acessa `/configuracoes/catalogos`

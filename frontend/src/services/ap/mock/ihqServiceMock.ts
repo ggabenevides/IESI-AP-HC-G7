@@ -563,6 +563,19 @@ export const ihqServiceMock: IhqService = {
       throw new ServiceError(409, 'A rodada não aguarda retorno externo.');
     }
     if (!input.recebidaEm?.trim()) throw new ServiceError(422, 'Informe a data de recebimento.');
+    const recebidaMs = Date.parse(input.recebidaEm.trim());
+    if (Number.isNaN(recebidaMs)) {
+      throw new ServiceError(422, `Data/hora inválida em recebidaEm: '${input.recebidaEm.trim()}'.`);
+    }
+    if (recebidaMs > Date.now() + 60_000) {
+      throw new ServiceError(422, 'A data de recebimento não pode ser futura.');
+    }
+    if (rodada.enviadaEm) {
+      const enviadaMs = Date.parse(rodada.enviadaEm);
+      if (!Number.isNaN(enviadaMs) && recebidaMs < enviadaMs) {
+        throw new ServiceError(422, 'A data de recebimento não pode ser anterior à data de envio.');
+      }
+    }
     if (!input.arquivo.name.toLowerCase().endsWith('.pdf')) {
       throw new ServiceError(422, 'O arquivo do resultado externo deve ter extensão .pdf.');
     }

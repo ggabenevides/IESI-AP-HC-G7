@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Rejeição e impedimento na bancada de IHQ
-`POST /api/ap/ihq/nao-conformidades` (`ihq:registrar`) SHALL aceitar motivo padronizado de IHQ (+ `"OUTROS"`) e `justificativa` (obrigatória para `"OUTROS"`, opcional nos demais). SHALL gravar `ap_nao_conformidades` (`setor = "IHQ"`, `etapa = "IHQ"`), encerrar rodadas abertas, dispensar a ocorrência `IHQ` vinculada por `codigo_interno_ihq` com `IHQ_INTERROMPIDA`, encerrar somente `IH-XXXX/26` sem alterar `ApCaso.status`, e auditar atomicamente (`NEGOCIO_CLINICO`).
+`POST /api/ap/ihq/nao-conformidades` (`ihq:registrar`) SHALL responder `400` em falha de schema e `422` em motivo inválido ou `"OUTROS"` sem `justificativa`. SHALL gravar `ap_nao_conformidades` (`etapa = "IHQ"`), encerrar rodadas abertas, dispensar a ocorrência `IHQ` com `IHQ_INTERROMPIDA`, encerrar apenas `IH-XXXX/26` preservando `ApCaso.status` e auditar atomicamente (`NEGOCIO_CLINICO`).
 
 #### Scenario: Rejeição de IHQ preserva integralmente o caso HP de origem
 - **WHEN** o técnico de IHQ registra não conformidade/rejeição em `IH-0003/26` com motivo `MATERIAL_INSUFICIENTE` e justificativa

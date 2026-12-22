@@ -22,7 +22,7 @@ The system SHALL expose `GET /api/ap/patologistas-elegiveis` protected by `casos
 - **THEN** o sistema retorna HTTP 403
 
 ### Requirement: Designação e alteração do patologista responsável em qualquer etapa ativa
-The system SHALL expose `PATCH /api/ap/casos/patologista` protected by `casos:designar_patologista`, accepting `{ numeroInterno, patologistaLogin }` in the request body (never in the URL path) to assign or reassign the responsible pathologist on an active case at any stage. The operation MUST persist `patologistaDesignado` (`{"login", "nome"}`), append a `PATOLOGISTA_DESIGNADO` history event, and record `NEGOCIO_CLINICO` audit logs in the same atomic transaction.
+The system SHALL expose `PATCH /api/ap/casos/patologista` (`casos:designar_patologista`), accepting `{ numeroInterno, patologistaLogin }` in the body (`400` on missing/empty schema fields) on any active case. When the pathologist changes, it MUST persist `patologistaDesignado`, append `PATOLOGISTA_DESIGNADO` history, and record `NEGOCIO_CLINICO` audit atomically; reassigning the same pathologist (case-insensitive) MUST be an idempotent `200` no-op.
 
 #### Scenario: Atribuição inicial em caso ativo em qualquer etapa
 - **WHEN** a Coordenação envia `PATCH /api/ap/casos/patologista` com `numeroInterno` de um caso ativo (por exemplo, `RECEBIDO`, `EM_MACROSCOPIA`, `EM_PROCESSAMENTO`, `EM_MICROSCOPIA` ou `AGUARDANDO_APROVACAO`) e um `patologistaLogin` ativo com perfil `PATOLOGISTA_PRECEPTOR`
@@ -31,6 +31,10 @@ The system SHALL expose `PATCH /api/ap/casos/patologista` protected by `casos:de
 #### Scenario: Alteração do patologista previamente designado
 - **WHEN** a Coordenação envia `PATCH /api/ap/casos/patologista` informando outro patologista elegível para um caso que já possuía patologista designado
 - **THEN** o sistema substitui `patologistaDesignado`, registra novo evento `PATOLOGISTA_DESIGNADO` no histórico e grava `dados_anteriores` (patologista anterior) e `dados_novos` (novo patologista) em `audit_logs`
+
+#### Scenario: Designação repetida do mesmo patologista é idempotente
+- **WHEN** a Coordenação envia `PATCH /api/ap/casos/patologista` informando o mesmo `patologistaLogin` (comparação normalizada/case-insensitive) já designado no caso ativo
+- **THEN** o sistema retorna HTTP 200 com o caso atual sem gravar novo evento `PATOLOGISTA_DESIGNADO` no histórico e sem gravar nova entrada `DESIGNAR_PATOLOGISTA` em `audit_logs`
 
 #### Scenario: Validação de patologista inelegível ou inexistente
 - **WHEN** a Coordenação informa um `patologistaLogin` inexistente, inativo ou sem perfil `PATOLOGISTA_PRECEPTOR` ativo

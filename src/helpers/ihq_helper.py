@@ -1,7 +1,7 @@
 """Máquina de estados, regras de precedência e validações puras de Imuno-histoquímica."""
 
 from collections.abc import Collection, Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -183,6 +183,52 @@ def normalizar_data_hora_iso(valor: str | None, campo: str) -> str:
             return texto
         except ValueError as erro:
             raise ValueError(f"Data/hora inválida em {campo}: '{texto}'.") from erro
+
+
+def _parse_instante_utc(texto: str) -> tuple[datetime, bool]:
+    """Converte string ISO-8601 já validada em datetime timezone-aware (UTC) e flag `tem_hora`."""
+    limpo = texto.strip()
+    if "T" in limpo or " " in limpo:
+        dt = datetime.fromisoformat(limpo.replace("Z", "+00:00"))
+        dt_utc = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+        return dt_utc, True
+    dia = date.fromisoformat(limpo)
+    return datetime(dia.year, dia.month, dia.day, 0, 0, tzinfo=timezone.utc), False
+
+
+def validar_data_recebimento_externo(
+    recebida_em: str | None,
+    enviada_em: str | None,
+    *,
+    agora_utc: datetime | None = None,
+) -> str:
+    """Valida `recebidaEm` em UTC, bloqueando data futura (> agora + 1 min) ou anterior a `enviadaEm`."""
+    recebida_iso = normalizar_data_hora_iso(recebida_em, "recebidaEm")
+    recebida_dt, recebida_tem_hora = _parse_instante_utc(recebida_iso)
+    referencia = agora_utc or datetime.now(timezone.utc)
+    if referencia.tzinfo is None:
+        referencia = referencia.replace(tzinfo=timezone.utc)
+    limite_futuro = referencia.astimezone(timezone.utc) + timedelta(minutes=1)
+
+    if recebida_tem_hora:
+        if recebida_dt > limite_futuro:
+            raise ValueError("A data de recebimento não pode ser futura.")
+    elif recebida_dt.date() > limite_futuro.date():
+        raise ValueError("A data de recebimento não pode ser futura.")
+
+    if enviada_em and str(enviada_em).strip():
+        enviada_iso = normalizar_data_hora_iso(str(enviada_em), "enviadaEm")
+        enviada_dt, enviada_tem_hora = _parse_instante_utc(enviada_iso)
+        if not recebida_tem_hora:
+            if recebida_dt.date() < enviada_dt.date():
+                raise ValueError("A data de recebimento não pode ser anterior à data de envio.")
+        elif enviada_tem_hora:
+            if recebida_dt < enviada_dt:
+                raise ValueError("A data de recebimento não pode ser anterior à data de envio.")
+        elif recebida_dt < enviada_dt:
+            raise ValueError("A data de recebimento não pode ser anterior à data de envio.")
+
+    return recebida_iso
 
 
 def validar_pdf_upload(

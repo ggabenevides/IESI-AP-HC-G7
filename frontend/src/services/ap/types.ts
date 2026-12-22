@@ -8,6 +8,7 @@ import type {
   AlterarCasseteInput,
   AnticorpoCatalogoItem,
   AnticorpoInput,
+  AtualizarColoracaoEspecialInput,
   AtualizarRodadaIhqInput,
   AuditLog,
   BancadaIhq,
@@ -260,6 +261,10 @@ export interface CatalogoService {
   listarColoracoes(filtros?: FiltrosCatalogo): Promise<ColoracaoEspecialItem[]>;
   listarColoracoesAtivas(): Promise<ColoracaoEspecialItem[]>;
   criarColoracao(input: ColoracaoEspecialInput, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
-  atualizarColoracao(id: number, input: ColoracaoEspecialInput, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
+  atualizarColoracao(
+    id: number,
+    input: AtualizarColoracaoEspecialInput,
+    usuario: Responsavel,
+  ): Promise<ColoracaoEspecialItem>;
   alterarSituacaoColoracao(id: number, ativo: boolean, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
 }

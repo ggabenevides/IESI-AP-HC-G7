@@ -26,6 +26,7 @@ import {
   itemFila,
   localizarCaso,
   ocorrenciaAtiva,
+  prepararRetornoErroMacroscopiaMock,
   ultimoRegistroConcluido,
 } from './macroscopiaServiceMock';
 import { agoraIso, copia, latencia, montarCaso, registrarAuditoria, registrarHistorico } from './util';
@@ -342,12 +343,14 @@ export const processamentoServiceMock: ProcessamentoService = {
       status: 'ABERTA',
     });
     if (input.desfecho === 'RETORNO_MACROSCOPIA') {
+      const novaSequencia = Math.max(...caso.etapas.map((e) => e.sequencia)) + 1;
       caso.etapas.push({
         etapa: 'MACROSCOPIA',
-        sequencia: Math.max(...caso.etapas.map((e) => e.sequencia)) + 1,
+        sequencia: novaSequencia,
         status: 'PENDENTE',
         observacao: `RETORNO_ERRO_PROCESSAMENTO: ${just ?? input.motivo}`,
       });
+      prepararRetornoErroMacroscopiaMock(caso.numeroInterno, novaSequencia, usuario);
       Object.assign(caso, { status: 'EM_MACROSCOPIA', etapaAtual: 'MACROSCOPIA', etapaAtualDesde: agora });
     } else {
       caso.status = 'DEVOLVIDO';

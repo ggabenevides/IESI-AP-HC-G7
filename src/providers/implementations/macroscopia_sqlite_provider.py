@@ -192,6 +192,22 @@ class MacroscopiaSqliteProvider(MacroscopiaProviderInterface):
         await self.session.flush()
         return _cassete(item)
 
+    async def reatribuir_cassetes_ativos(
+        self, caso_numero: str, nova_ocorrencia_id: int
+    ) -> list[dict[str, Any]]:
+        """Vincula os cassetes ativos do caso à nova ocorrência aberta por retorno de etapa."""
+        alterados = False
+        for item in await self._blocos(caso_numero):
+            dados = json.loads(item.payload)
+            if dados.get("removidoEm"):
+                continue
+            dados["ocorrenciaMacroscopiaId"] = nova_ocorrencia_id
+            item.payload = json.dumps(dados, ensure_ascii=False)
+            alterados = True
+        if alterados:
+            await self.session.flush()
+        return await self.listar_cassetes(caso_numero)
+
     async def listar_laudos(self, caso_numero: str) -> list[dict[str, Any]]:
         resultado = await self.session.execute(
             select(ApRegistroDiagnostico)

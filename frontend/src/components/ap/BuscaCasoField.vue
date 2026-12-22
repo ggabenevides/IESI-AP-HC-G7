@@ -222,9 +222,12 @@ const confirmar = async () => {
   }
   await buscar();
   const texto = termo.value.trim().toUpperCase();
+  const unico = resultado.value.itens.length === 1 ? resultado.value.itens[0] : undefined;
   const exato =
     resultado.value.itens.find((c) => c.numeroInterno.toUpperCase() === texto) ??
-    (resultado.value.itens.length === 1 && resultado.value.itens[0].codigoSolicitacao === texto ? resultado.value.itens[0] : undefined);
+    (unico && (unico.codigoSolicitacao.toUpperCase() === texto || texto.startsWith(`${unico.numeroInterno.toUpperCase()}-`))
+      ? unico
+      : undefined);
   if (exato) await abrir(exato.numeroInterno);
 };
 

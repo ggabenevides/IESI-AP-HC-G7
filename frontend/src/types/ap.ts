@@ -1121,6 +1121,11 @@ export interface ColoracaoEspecialInput {
   nome: string;
 }
 
+export interface AtualizarColoracaoEspecialInput {
+  codigo?: string;
+  nome: string;
+}
+
 export interface FiltrosCatalogo {
   busca?: string;
   incluirDesativados?: boolean;

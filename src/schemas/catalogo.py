@@ -15,9 +15,16 @@ class AnticorpoInput(PayloadRecepcao):
 
 
 class ColoracaoEspecialInput(PayloadRecepcao):
-    """Criação ou edição de coloração especial (H&E é implícita e recusada pelo controller)."""
+    """Criação de coloração especial (H&E é implícita e recusada pelo controller)."""
 
     codigo: str = Field(max_length=60)
+    nome: str = Field(max_length=120)
+
+
+class AtualizarColoracaoEspecialInput(PayloadRecepcao):
+    """Edição de coloração especial: `codigo` é imutável após o cadastro."""
+
+    codigo: str | None = Field(default=None, max_length=60)
     nome: str = Field(max_length=120)
 
 

@@ -324,6 +324,13 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         registro = await self.session.get(ApCaso, numero.strip().upper())
         return await self._caso_payload(registro) if registro else None
 
+    async def buscar_caso_por_item_material(self, codigo_item: str) -> dict[str, Any] | None:
+        """Localiza o caso dono de um item ativo em `ap_itens_material` (amostra, cassete ou lâmina)."""
+        item = await self.session.get(ApItemMaterial, codigo_item.strip().upper())
+        if item is None or _load(item.payload).get("removidoEm"):
+            return None
+        return await self.buscar_caso(item.caso_numero)
+
     async def salvar_caso(self, payload: dict[str, Any]) -> None:
         """Insere/atualiza estado base, deixando relações nas tabelas próprias."""
         numero = str(payload["numeroInterno"]).strip().upper()

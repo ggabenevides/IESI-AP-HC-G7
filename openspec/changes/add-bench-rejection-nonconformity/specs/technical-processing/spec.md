@@ -1,12 +1,12 @@
 ## ADDED Requirements
 
 ### Requirement: Não conformidade e rejeição na bancada de Processamento
-`POST /api/ap/processamento/nao-conformidades` (`processamento:registrar`) SHALL aceitar motivo padronizado do Processamento (+ `"OUTROS"`), `justificativa` (obrigatória para `"OUTROS"`, opcional e aceita nos demais) e `desfecho` (`RETORNO_MACROSCOPIA` ou `REJEITAR_EXAME`). SHALL responder 409 se a ocorrência não estiver ativa e 403 sem permissão, gravando `ap_nao_conformidades` (`etapa = "PROCESSAMENTO"`), histórico e auditoria (`NEGOCIO_CLINICO`).
+`POST /api/ap/processamento/nao-conformidades` (`processamento:registrar`) SHALL validar schema/enum (`400`), motivo e justificativa de `"OUTROS"` (`422`), ocorrência ativa (`409`) e permissão (`403`), gravando `ap_nao_conformidades`, histórico e auditoria (`NEGOCIO_CLINICO`). Em `RETORNO_MACROSCOPIA`, SHALL criar novo `RASCUNHO` (`versao = 1`) a partir do último concluído (sem alterá-lo) e reatribuir os cassetes ativos à nova ocorrência.
 
 #### Scenario: Retorno por erro à Macroscopia a partir do Processamento
 - **WHEN** o técnico registra não conformidade no Processamento com motivo `DIVERGENCIA_CASSETES` e desfecho `RETORNO_MACROSCOPIA`
 - **THEN** a ocorrência `PROCESSAMENTO` é encerrada como `DISPENSADA` com código em `RETORNOS`
-- **AND** uma nova ocorrência `MACROSCOPIA` `PENDENTE` é aberta com selo "Retorno por erro" (`tipo = "ERRO"`), preservando rascunho e histórico da Macroscopia
+- **AND** uma nova ocorrência `MACROSCOPIA` `PENDENTE` é aberta com selo "Retorno por erro" (`tipo = "ERRO"`), novo rascunho pré-preenchido a partir do último registro concluído, histórico anterior intacto e cassetes ativos reatribuídos à nova ocorrência para permitir edição e nova conclusão sem exigir criação de cassete extra
 
 #### Scenario: Rejeição do exame na etapa de Processamento
 - **WHEN** o técnico registra não conformidade no Processamento com desfecho `REJEITAR_EXAME`

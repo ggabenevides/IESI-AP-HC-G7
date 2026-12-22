@@ -150,12 +150,10 @@ class CatalogoSqliteProvider(CatalogoProviderInterface):
     async def atualizar_coloracao(
         self, coloracao_id: int, dados: dict[str, Any]
     ) -> dict[str, Any] | None:
-        """Atualiza campos permitidos de `ap_coloracoes_especiais` sem exclusão física."""
+        """Atualiza campos permitidos de `ap_coloracoes_especiais` (`codigo` é imutável)."""
         item = await self.session.get(ApColoracaoEspecial, coloracao_id)
         if item is None:
             return None
-        if "codigo" in dados:
-            item.codigo = dados["codigo"]
         if "nome" in dados:
             item.nome = dados["nome"]
         if "ativo" in dados:

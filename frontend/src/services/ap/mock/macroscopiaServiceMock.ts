@@ -69,10 +69,15 @@ export function itemFila(caso: CasoAp, ocorrencia: CasoEtapa): ItemFilaMacroscop
   };
 }
 
-/** Número interno, código de item (`-F2`, `-C1`, `-L3`) ou etiqueta AGHU (código da solicitação). */
+function temMaterialComCodigo(itens: ItemMaterial[], codigo: string): boolean {
+  return itens.some((item) => item.codigo.toUpperCase() === codigo || temMaterialComCodigo(item.filhos ?? [], codigo));
+}
+
+/** Número interno, código de item (`-F2`, `-C1`, `-L3`, `-A`) ou etiqueta AGHU (código da solicitação). */
 export function localizarCaso(codigo: string, etapa: CasoEtapa['etapa'] = 'MACROSCOPIA'): CasoAp {
   const leitura = normalizarCodigo(codigo);
-  const direto = casoInterno(leitura) ?? casoInterno(leitura.replace(/-[FCL]\d+$/, ''));
+  const porMaterial = db.casos.find((caso) => temMaterialComCodigo(caso.materiais ?? [], leitura));
+  const direto = casoInterno(leitura) ?? porMaterial ?? casoInterno(leitura.replace(/-[FCL]\d+$/, ''));
   if (direto) return direto;
   const solicitacao = leitura.split(':')[0].replace(/-\d+$/, '');
   const candidatos = [solicitacao, /^\d{9,10}$/.test(solicitacao) ? solicitacao.slice(0, -3).replace(/^0+/, '') : ''];
@@ -554,6 +559,46 @@ export const macroscopiaServiceMock: MacroscopiaService = {
 /** Último registro concluído do caso (o Processamento mostra a rota definida na macro). */
 export function ultimoRegistroConcluido(numeroInterno: string): RegistroMacroscopia | undefined {
   return [...(registros.get(numeroInterno) ?? [])].reverse().find((item) => item.situacao === 'CONCLUIDO');
+}
+
+/**
+ * Ao retornar por erro do Processamento à Macroscopia: cria novo rascunho v1 copiando
+ * o último registro concluído (sem tocá-lo) e reatribui os cassetes ativos à nova ocorrência.
+ */
+export function prepararRetornoErroMacroscopiaMock(
+  numeroInterno: string,
+  novaSequenciaOcorrencia: number,
+  usuario: Responsavel,
+): void {
+  const ultimo = ultimoRegistroConcluido(numeroInterno);
+  if (ultimo) {
+    const agora = agoraIso();
+    const rascunho: RegistroMacroscopia = {
+      id: proximoRegistroId++,
+      casoNumero: numeroInterno,
+      casoEtapaId: novaSequenciaOcorrencia,
+      situacao: 'RASCUNHO',
+      versao: 1,
+      tipoMaterial: ultimo.tipoMaterial,
+      descricoesAmostras: ultimo.descricoesAmostras.map(({ cassetes: _cassetes, ...amostra }) => copia(amostra)),
+      descricaoMacroscopica: ultimo.descricaoMacroscopica,
+      sobraEmFixador: ultimo.sobraEmFixador,
+      pesoGramas: ultimo.pesoGramas,
+      medidas: ultimo.medidas,
+      rotaProcessamento: ultimo.rotaProcessamento,
+      responsavel: copia(ultimo.responsavel ?? usuario),
+      criadoEm: agora,
+      atualizadoEm: agora,
+      registradoEm: null,
+    };
+    const lista = registros.get(numeroInterno) ?? [];
+    registros.set(numeroInterno, [...lista, rascunho]);
+  }
+  for (const cassete of cassetesPorCaso.get(numeroInterno) ?? []) {
+    if (!cassete.removidoEm) {
+      cassete.ocorrenciaMacroscopiaId = novaSequenciaOcorrencia;
+    }
+  }
 }
 
 /** A vigente é a única versão não substituída. */

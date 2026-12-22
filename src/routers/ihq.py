@@ -1,8 +1,8 @@
 """Endpoints FastAPI da fila e chegada da bancada de Imuno-histoquímica (`/api/ap/ihq`)."""
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,7 @@ from ..schemas.ihq import (
     CriarRodadaIhqInput,
     NaoConformidadeIhqInput,
     RegistrarChegadaIhqInput,
+    RegistrarRetornoExternoIhqForm,
     SituacaoFilaIhq,
 )
 from .reception import _conflito_integridade, _ip_origem
@@ -133,24 +134,22 @@ async def criar_rodada_externa(
 @router.post("/rodadas/retorno-externo")
 async def registrar_retorno_externo(
     request: Request,
-    codigo_interno_ihq: str = Form(..., alias="codigoInternoIhq"),
-    rodada_id: int = Form(..., alias="rodadaId"),
-    recebida_em: str = Form(..., alias="recebidaEm"),
-    observacao: str | None = Form(default=None),
-    arquivo: UploadFile = File(...),
+    formulario: Annotated[
+        RegistrarRetornoExternoIhqForm, Form(media_type="multipart/form-data")
+    ],
     usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_REGISTRAR)),
     deps: _Dependencias = Depends(),
 ) -> dict[str, Any]:
     """Registra retorno externo com anexo PDF validado e conclui a rodada externa."""
-    conteudo = await arquivo.read(settings.AP_MAX_PDF_BYTES + 1)
+    conteudo = await formulario.arquivo.read(settings.AP_MAX_PDF_BYTES + 1)
     try:
         return await deps.controller.registrar_retorno_externo(
-            codigo_interno_ihq=codigo_interno_ihq,
-            rodada_id=rodada_id,
-            recebida_em=recebida_em,
-            observacao=observacao,
-            nome_arquivo=arquivo.filename,
-            mime_type=arquivo.content_type,
+            codigo_interno_ihq=formulario.codigo_interno_ihq,
+            rodada_id=formulario.rodada_id,
+            recebida_em=formulario.recebida_em,
+            observacao=formulario.observacao,
+            nome_arquivo=formulario.arquivo.filename,
+            mime_type=formulario.arquivo.content_type,
             conteudo=conteudo,
             usuario=usuario,
             ip=_ip_origem(request),

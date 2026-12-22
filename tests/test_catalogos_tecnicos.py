@@ -683,3 +683,86 @@ def test_coloracao_customizada_uso_imediato_e_preservacao_historica_macro_e_proc
     valores_proc = " ".join(campo["valor"] for campo in registro_proc["campos"])
     assert "Orceína" in valores_proc
     assert "Azul de Toluidina" in valores_proc
+
+
+def test_codigo_coloracao_imutavel_no_put_preserva_laminas_ja_gravadas(client):
+    """IHQ-0006: após criar ORCEINA e usá-la numa lâmina, PUT com código diferente responde 422."""
+    headers_admin = token(client, "admin")
+    headers_macro = token(client, "macroscopia")
+    headers_proc = token(client, "processamento")
+
+    criada = client.post(
+        COLORACOES,
+        headers=headers_admin,
+        json={"codigo": "ORCEINA", "nome": "Orceína"},
+    )
+    assert criada.status_code == 201, criada.text
+    coloracao_id = criada.json()["id"]
+
+    # Conclui Macroscopia e cria uma lâmina com ORCEINA no Processamento.
+    numero = clivado(client)
+    assert (
+        client.post(CONCLUSAO, headers=token(client, "residente"), json=formulario(numero)).status_code
+        == 200
+    )
+    assert (
+        client.post(PROC_CHEGADA, headers=headers_proc, json={"codigo": numero}).status_code == 200
+    )
+    cassete_a = client.get(
+        PROC_BANCADA, headers=headers_proc, params={"numero": numero}
+    ).json()["cassetes"][0]
+    lamina_resp = client.post(
+        PROC_LAMINAS,
+        headers=headers_proc,
+        json={
+            "numeroInterno": numero,
+            "codigoCassete": cassete_a["codigo"],
+            "coloracao": "ORCEINA",
+        },
+    )
+    assert lamina_resp.status_code == 200, lamina_resp.text
+
+    # Tentativa de alterar o código via PUT responde 422 e não libera ORCEINA para outro cadastro.
+    tentativa_troca = client.put(
+        f"{COLORACOES}/{coloracao_id}",
+        headers=headers_admin,
+        json={"codigo": "ORC_SHIKATA", "nome": "Orceína de Shikata"},
+    )
+    assert tentativa_troca.status_code == 422
+    assert tentativa_troca.json()["detail"] == "O código da coloração é imutável após o cadastro."
+    assert (
+        client.post(
+            COLORACOES,
+            headers=headers_admin,
+            json={"codigo": "ORCEINA", "nome": "Outra coisa"},
+        ).status_code
+        == 409
+    )
+
+    # PUT enviando apenas `nome` (ou `codigo` igual em outra caixa) responde 200 preservando o código.
+    apenas_nome = client.put(
+        f"{COLORACOES}/{coloracao_id}",
+        headers=headers_admin,
+        json={"nome": "Orceína de Shikata"},
+    )
+    assert apenas_nome.status_code == 200, apenas_nome.text
+    assert apenas_nome.json()["codigo"] == "ORCEINA"
+    assert apenas_nome.json()["nome"] == "Orceína de Shikata"
+
+    mesmo_codigo = client.put(
+        f"{COLORACOES}/{coloracao_id}",
+        headers=headers_admin,
+        json={"codigo": "  orceina  ", "nome": "Orceína Clássica"},
+    )
+    assert mesmo_codigo.status_code == 200, mesmo_codigo.text
+    assert mesmo_codigo.json()["codigo"] == "ORCEINA"
+    assert mesmo_codigo.json()["nome"] == "Orceína Clássica"
+
+    # A lâmina já gravada mantém `coloracao == "ORCEINA"` e resolve o nome sem quebrar.
+    bancada_proc = client.get(
+        PROC_BANCADA, headers=headers_proc, params={"numero": numero}
+    ).json()
+    assert any(item["coloracao"] == "ORCEINA" for item in bancada_proc["laminas"])
+    assert bancada_proc["nomesColoracoes"]["ORCEINA"] == "Orceína Clássica"
+    caso_detalhe = client.get(f"/api/ap/casos/{numero}", headers=headers_macro).json()
+    assert caso_detalhe["nomesColoracoes"]["ORCEINA"] == "Orceína Clássica"

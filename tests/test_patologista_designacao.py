@@ -164,6 +164,45 @@ def test_atribuicao_e_troca_com_historico_e_auditoria(client):
     assert logs[1]["dadosNovos"]["patologistaDesignado"]["login"] == "patologista2"
 
 
+def test_designacao_repetida_mesmo_patologista_eh_idempotente_sem_duplicar_historico_ou_auditoria(
+    client,
+):
+    """PT-0009: designar novamente o mesmo patologista (mesmo com caixa/espaços diferentes) é no-op."""
+    numero = _receber_caso_hp(client)
+    admin_headers = token(client, "admin")
+
+    primeira = client.patch(
+        DESIGNAR,
+        headers=admin_headers,
+        json={"numeroInterno": numero, "patologistaLogin": "patologista"},
+    )
+    assert primeira.status_code == 200
+    eventos_antes = [
+        e for e in primeira.json()["historico"] if e["evento"] == "PATOLOGISTA_DESIGNADO"
+    ]
+    logs_antes = _auditoria(client, "DESIGNAR_PATOLOGISTA", f"caso_ap:{numero}")
+    assert len(eventos_antes) == 1
+    assert len(logs_antes) == 1
+
+    # Repete a designação com o mesmo login (inclusive variando caixa/espaços) -> 200 sem novos registros.
+    for login_repetido in ("patologista", "  PATOLOGISTA  "):
+        repetida = client.patch(
+            DESIGNAR,
+            headers=admin_headers,
+            json={"numeroInterno": numero, "patologistaLogin": login_repetido},
+        )
+        assert repetida.status_code == 200
+        assert repetida.json()["patologistaDesignado"] == {
+            "login": "patologista",
+            "nome": "Patologista / Preceptor",
+        }
+        eventos_depois = [
+            e for e in repetida.json()["historico"] if e["evento"] == "PATOLOGISTA_DESIGNADO"
+        ]
+        assert len(eventos_depois) == 1
+        assert len(_auditoria(client, "DESIGNAR_PATOLOGISTA", f"caso_ap:{numero}")) == 1
+
+
 def test_validacoes_422_409_404_e_403(client):
     _inserir_usuario_patologista(client, "patologista_inativo", "Dr. Inativo", ativo=False)
     numero = _receber_caso_hp(client)

@@ -406,3 +406,55 @@ def test_conclusao_limpa_observacao_quando_enviada_vazia_e_omite_campo_no_detalh
     campos = {campo["rotulo"]: campo["valor"] for campo in registro["campos"]}
     assert campos["Rota de processamento"] == "Histotécnico"
     assert "Observações técnicas" not in campos
+
+
+def test_codigo_impresso_na_etiqueta_de_cassete_e_lamina_assume_no_processamento_e_abre_na_busca_global(
+    client,
+):
+    """#23: o código de barras (`item.codigo`) de cassete assume no Processamento e ambos (cassete e lâmina) acham o caso na busca global."""
+    numero = no_processamento(client)
+    proc_headers = token(client, "processamento")
+
+    # Obtém o código real impresso na etiqueta do cassete A (`item.codigo`, ex.: HP-0001/26-C1).
+    dados_iniciais = bancada(client, numero)
+    cassete_a = next(item for item in dados_iniciais["cassetes"] if item["rotulo"] == "A")
+
+    # 1. Leitura do código de barras do cassete assume o caso no Processamento.
+    chegada = client.post(CHEGADA, headers=proc_headers, json={"codigo": cassete_a["codigo"]})
+    assert chegada.status_code == 200, chegada.text
+    assert chegada.json()["registrada"] is True
+    assert chegada.json()["caso"]["numeroInterno"] == numero
+    assert chegada.json()["caso"]["status"] == "EM_PROCESSAMENTO"
+
+    # 2. Gera lâminas para obter o código real impresso na etiqueta da lâmina (`item.codigo`, ex.: HP-0001/26-L1).
+    sugeridas = client.post(SUGERIDAS, headers=proc_headers, json={"numeroInterno": numero})
+    assert sugeridas.status_code == 200, sugeridas.text
+    lamina_a1 = next(item for item in sugeridas.json()["laminas"] if item["rotulo"] == "A.1")
+
+    # 3. Busca global (`GET /api/ap/casos/busca`) encontra o caso tanto pelo código do cassete quanto pelo da lâmina.
+    for codigo_etiqueta in (cassete_a["codigo"], lamina_a1["codigo"]):
+        busca = client.get(
+            "/api/ap/casos/busca",
+            headers=proc_headers,
+            params={"termo": codigo_etiqueta, "limite": 8},
+        )
+        assert busca.status_code == 200, busca.text
+        corpo_busca = busca.json()
+        assert corpo_busca["total"] == 1
+        assert corpo_busca["itens"][0]["numeroInterno"] == numero
+
+    # Lâmina removida logicamente não deve mais responder na busca global.
+    assert (
+        client.delete(
+            LAMINAS,
+            headers=proc_headers,
+            params={"numero": numero, "codigo": lamina_a1["codigo"]},
+        ).status_code
+        == 200
+    )
+    busca_removida = client.get(
+        "/api/ap/casos/busca",
+        headers=proc_headers,
+        params={"termo": lamina_a1["codigo"], "limite": 8},
+    ).json()
+    assert busca_removida["total"] == 0

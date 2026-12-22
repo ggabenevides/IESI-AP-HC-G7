@@ -24,6 +24,7 @@ from ..helpers.ihq_helper import (
     exame_imutavel,
     normalizar_data_hora_iso,
     resumo_anticorpos_rodadas,
+    validar_data_recebimento_externo,
     validar_pdf_upload,
 )
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
@@ -817,7 +818,9 @@ class IhqController:
             )
 
         try:
-            recebida_iso = normalizar_data_hora_iso(recebida_em, "recebidaEm")
+            recebida_iso = validar_data_recebimento_externo(
+                recebida_em, anterior.get("enviadaEm")
+            )
             nome_seguro = validar_pdf_upload(
                 nome_arquivo, mime_type, conteudo, settings.AP_MAX_PDF_BYTES
             )
