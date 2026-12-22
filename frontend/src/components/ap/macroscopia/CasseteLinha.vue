@@ -72,7 +72,17 @@
         </div>
       </div>
     </div>
-    <div class="flex items-end">
+    <div class="flex items-end gap-1.5">
+      <Button
+        v-if="cassete.codigo"
+        variant="secondary"
+        size="sm"
+        :aria-label="`Imprimir etiqueta do cassete ${cassete.rotulo}`"
+        title="Imprimir etiqueta do cassete"
+        @click="emit('imprimir', cassete)"
+      >
+        <PrinterIcon class="h-4 w-4" aria-hidden="true" />
+      </Button>
       <Button
         v-if="editavel"
         variant="secondary"
@@ -89,7 +99,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { TrashIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { PrinterIcon, TrashIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import Button from '../../Button.vue';
 import SelectBusca from '../../SelectBusca.vue';
 import type { CasseteMacroscopia, ColoracaoEspecial } from '../../../types/ap';
@@ -106,7 +116,10 @@ const props = defineProps<{
   /** Grava a alteração; rejeita em erro (a linha volta ao valor do servidor). */
   salvar: (cassete: CasseteMacroscopia) => Promise<void>;
 }>();
-const emit = defineEmits<{ (e: 'remover', cassete: CasseteMacroscopia): void }>();
+const emit = defineEmits<{
+  (e: 'remover', cassete: CasseteMacroscopia): void;
+  (e: 'imprimir', cassete: CasseteMacroscopia): void;
+}>();
 
 const OPCOES_FRAGMENTOS = [
   ...Array.from({ length: 10 }, (_, i) => ({ valor: String(i + 1), rotulo: String(i + 1) })),

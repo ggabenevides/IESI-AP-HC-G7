@@ -137,10 +137,20 @@
             <h3 class="text-lg font-bold text-gray-800">Lâminas por cassete *</h3>
             <span class="text-sm text-gray-500" aria-live="polite">{{ totais }}</span>
           </div>
-          <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary" class="-my-0.5 ml-auto"
-                  :loading="ocupado === 'sugeridas'" @click="gerarSugeridas">
-            Gerar lâminas sugeridas
-          </Button>
+          <div class="-my-0.5 ml-auto flex flex-wrap items-center gap-2">
+            <Button
+              v-if="laminasImprimiveis.length > 0"
+              size="sm"
+              variant="secondary"
+              @click="abrirEtiquetasLaminas()"
+            >
+              <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir etiquetas
+            </Button>
+            <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary"
+                    :loading="ocupado === 'sugeridas'" @click="gerarSugeridas">
+              Gerar lâminas sugeridas
+            </Button>
+          </div>
         </div>
         <p class="text-sm text-gray-500">
           Sugestão: uma H&amp;E por cassete e uma lâmina a mais para cada coloração especial anotada na macro.
@@ -167,6 +177,16 @@
               <RectangleStackIcon class="h-4 w-4 text-gray-500" aria-hidden="true" />
               <span class="font-bold tabular-nums">{{ lamina.rotulo }}</span>
               <span>{{ nomeColoracao(lamina.coloracao) }}</span>
+              <button
+                v-if="lamina.codigo"
+                type="button"
+                class="focus-ring rounded-full text-gray-500 hover:text-paper-primary-strong"
+                :aria-label="`Imprimir etiqueta da lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
+                title="Imprimir etiqueta da lâmina"
+                @click="abrirEtiquetasLaminas([lamina.codigo])"
+              >
+                <PrinterIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
               <button v-if="bancada.editavel" type="button" class="focus-ring rounded-full text-gray-500 hover:text-paper-danger-strong"
                       :aria-label="`Remover a lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
                       :disabled="ocupado !== null" @click="remover(lamina.codigo)">
@@ -198,6 +218,14 @@
       <Alert v-else-if="!concluido && bancada.ocorrencia?.status !== 'PENDENTE'" variant="warning">
         O caso não está disponível para registro no Processamento (situação: {{ STATUS_CASO[bancada.caso.status]?.rotulo ?? bancada.caso.status }}).
       </Alert>
+
+      <PrintPreview
+        :show="etiquetasAbertas"
+        tipo="ETIQUETAS_MATERIAIS"
+        :materiais-etiqueta="dadosEtiquetasLaminas"
+        :selecao-inicial="selecaoEtiquetas"
+        @close="etiquetasAbertas = false"
+      />
     </template>
   </div>
 </template>
@@ -205,13 +233,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
-import { ArrowLeftIcon, RectangleStackIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { ArrowLeftIcon, PrinterIcon, RectangleStackIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import Alert from '../../components/Alert.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
+import PrintPreview from '../../components/ap/PrintPreview.vue';
 import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
 import { ETAPAS, STATUS_CASO } from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
@@ -219,7 +248,7 @@ import { rotuloAmostra, textoFragmentos } from '../../helpers/laudoMacroscopia';
 import { catalogoService, mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useProcessamentoStore } from '../../stores/processamento';
-import type { ColoracaoEspecial, ResultadoNaoConformidadeProcessamento, RotaProcessamento } from '../../types/ap';
+import type { ColoracaoEspecial, DadosEtiquetasMateriais, ResultadoNaoConformidadeProcessamento, RotaProcessamento } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -232,6 +261,8 @@ const erroCarga = ref<string | null>(null);
 const erroAcao = ref<string | null>(null);
 const assumindo = ref(false);
 const ncAberta = ref(false);
+const etiquetasAbertas = ref(false);
+const selecaoEtiquetas = ref<string[] | null>(null);
 /** Operação em andamento: `sugeridas`, `bancada`, `conclusao` ou o código do cassete/lâmina. */
 const ocupado = ref<string | null>(null);
 /** Depois da 1ª tentativa de concluir, os cassetes sem lâmina ficam destacados. */
@@ -282,6 +313,28 @@ const totais = computed(() => {
 });
 
 const nomeColoracao = (codigo: string): string => nomes.value[codigo] ?? codigo;
+const laminasImprimiveis = computed(() => (bancada.value?.laminas ?? []).filter((item) => Boolean(item.codigo)));
+const dadosEtiquetasLaminas = computed<DadosEtiquetasMateriais | null>(() => {
+  if (!bancada.value) return null;
+  return {
+    numeroInterno: bancada.value.caso.numeroInterno,
+    urgente: bancada.value.caso.urgente,
+    titulo: 'Etiquetas de lâminas',
+    nomesColoracoes: nomes.value,
+    itens: laminasImprimiveis.value.map((l) => ({
+      codigo: l.codigo,
+      tipoItem: 'LAMINA',
+      rotulo: l.rotulo,
+      coloracao: l.coloracao,
+    })),
+  };
+});
+
+function abrirEtiquetasLaminas(codigos?: string[]): void {
+  if (!laminasImprimiveis.value.length) return;
+  selecaoEtiquetas.value = codigos && codigos.length ? codigos : null;
+  etiquetasAbertas.value = true;
+}
 const idDe = (codigo: string): string => codigo.replace(/[^A-Za-z0-9]/g, '-');
 const laminasDe = (codigoCassete: string) => (bancada.value?.laminas ?? []).filter((item) => item.codigoCassete === codigoCassete);
 function amostraDe(codigoAmostra: string): string {

@@ -35,9 +35,12 @@
             <template v-if="laudoVigente">Versão {{ laudoVigente.versao }} · {{ laudoVigente.autor.nome }} · {{ formatarDataHora(laudoVigente.registradoEm) }}</template>
             <template v-else>{{ bancada.registro.responsavel.nome }} · {{ formatarDataHora(bancada.registro.registradoEm) }}</template>
           </span>
-          <div class="ml-auto flex gap-2">
+          <div class="ml-auto flex flex-wrap gap-2">
             <Button v-if="laudoVigente && authStore.hasPermission('macroscopia:corrigir_laudo')" variant="secondary" @click="corrigindo = true">
               Corrigir laudo
+            </Button>
+            <Button v-if="cassetesImprimiveis.length > 0" variant="secondary" @click="abrirEtiquetasCassetes()">
+              Imprimir etiquetas
             </Button>
             <Button variant="secondary" @click="copiar">Copiar texto</Button>
             <Button variant="secondary" @click="imprimindo = true">Imprimir/PDF</Button>
@@ -141,6 +144,8 @@
           :editavel="bancada.editavel"
           :marcar-pendencias="tentouConcluir"
           @justificar="(codigo, valor) => { form.justificativas[codigo] = valor; erros.clivagem[codigo] = ''; }"
+          @imprimir="(cassete) => abrirEtiquetasCassetes([cassete.codigo])"
+          @imprimir-todos="abrirEtiquetasCassetes()"
         />
 
         <Card>
@@ -172,6 +177,14 @@
       <Alert v-else-if="!concluido && bancada.ocorrencia?.status !== 'PENDENTE'" variant="warning">
         O caso não está disponível para registro na Macroscopia (situação: {{ STATUS_CASO[bancada.caso.status]?.rotulo ?? bancada.caso.status }}).
       </Alert>
+
+      <PrintPreview
+        :show="etiquetasAbertas"
+        tipo="ETIQUETAS_MATERIAIS"
+        :materiais-etiqueta="dadosEtiquetasCassetes"
+        :selecao-inicial="selecaoEtiquetas"
+        @close="etiquetasAbertas = false"
+      />
     </template>
 
     <!-- Impressão do laudo (A4); usa o #print-root do CSS global de impressão -->
@@ -214,6 +227,7 @@ import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
+import PrintPreview from '../../components/ap/PrintPreview.vue';
 import ClivagemMacroscopia from '../../components/ap/macroscopia/ClivagemMacroscopia.vue';
 import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
 import CorrecaoLaudoModal from '../../components/ap/laudo/CorrecaoLaudoModal.vue';
@@ -226,7 +240,7 @@ import { resumoClivagemAmostra, rotuloAmostra, textoConsolidado } from '../../he
 import { catalogoService, mascaraService, mensagemDeErro, ServiceError } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useMacroscopiaStore } from '../../stores/macroscopia';
-import type { AmostraMacroscopia, ColoracaoEspecial, JustificativaSemCassete, MascaraTexto, RegistroMacroscopiaInput, ResultadoNaoConformidadeMacroscopia, RotaProcessamento } from '../../types/ap';
+import type { AmostraMacroscopia, ColoracaoEspecial, DadosEtiquetasMateriais, JustificativaSemCassete, MascaraTexto, RegistroMacroscopiaInput, ResultadoNaoConformidadeMacroscopia, RotaProcessamento } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -242,6 +256,8 @@ const salvando = ref(false);
 const concluindo = ref(false);
 const assumindo = ref(false);
 const imprimindo = ref(false);
+const etiquetasAbertas = ref(false);
+const selecaoEtiquetas = ref<string[] | null>(null);
 const textoEditado = ref(false);
 const textoManual = ref('');
 /** Depois da 1ª tentativa de concluir, os cassetes sem fragmentos ficam destacados. */
@@ -331,6 +347,26 @@ const nomesColoracoes = computed(() => ({
   ...Object.fromEntries(catalogoColoracoesAtivas.value.map((c) => [c.codigo, c.nome])),
 }));
 const cassetesDa = (codigoAmostra: string) => (bancada.value?.cassetes ?? []).filter((c) => c.codigoAmostra === codigoAmostra);
+const cassetesImprimiveis = computed(() => (bancada.value?.cassetes ?? []).filter((c) => Boolean(c.codigo)));
+const dadosEtiquetasCassetes = computed<DadosEtiquetasMateriais | null>(() => {
+  if (!bancada.value) return null;
+  return {
+    numeroInterno: bancada.value.caso.numeroInterno,
+    urgente: bancada.value.caso.urgente,
+    titulo: 'Etiquetas de cassetes',
+    itens: cassetesImprimiveis.value.map((c) => ({
+      codigo: c.codigo,
+      tipoItem: 'BLOCO',
+      rotulo: c.rotulo,
+    })),
+  };
+});
+
+function abrirEtiquetasCassetes(codigos?: string[]): void {
+  if (!cassetesImprimiveis.value.length) return;
+  selecaoEtiquetas.value = codigos && codigos.length ? codigos : null;
+  etiquetasAbertas.value = true;
+}
 
 /** Mesmo texto que o backend grava na conclusão, com os cassetes (ou a justificativa) de cada amostra. */
 const textoGerado = computed(() =>

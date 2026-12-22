@@ -7,9 +7,19 @@
         <span class="text-sm text-gray-500" aria-live="polite">{{ cassetes.length ? totaisDaBancada : 'Nenhum cassete registrado' }}</span>
       </div>
       <!-- -my-0.5: o botão (32 px) não aumenta a linha do título (28 px), e a orientação fica à mesma distância dos outros cartões. -->
-      <Button v-if="editavel" size="sm" variant="secondary" class="-my-0.5 ml-auto" :loading="ocupado === 'atalho'" @click="umPorAmostra">
-        Um cassete por amostra
-      </Button>
+      <div class="-my-0.5 ml-auto flex flex-wrap items-center gap-2">
+        <Button
+          v-if="cassetesComCodigo.length > 0"
+          size="sm"
+          variant="secondary"
+          @click="emit('imprimir-todos')"
+        >
+          <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir etiquetas
+        </Button>
+        <Button v-if="editavel" size="sm" variant="secondary" :loading="ocupado === 'atalho'" @click="umPorAmostra">
+          Um cassete por amostra
+        </Button>
+      </div>
     </div>
     <p class="text-sm text-gray-500">
       As letras dos cassetes seguem a sequência do caso inteiro, entre todas as amostras. Para subdividir um cassete, renomeie-o
@@ -39,6 +49,7 @@
           :marcar-pendencias="marcarPendencias"
           :salvar="salvar"
           @remover="remover"
+          @imprimir="(c) => emit('imprimir', c)"
         />
       </ul>
       <div v-else class="mt-3 max-w-md">
@@ -61,7 +72,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useToast } from 'vue-toastification';
-import { PlusIcon } from '@heroicons/vue/24/outline';
+import { PlusIcon, PrinterIcon } from '@heroicons/vue/24/outline';
 import Button from '../../Button.vue';
 import Card from '../../Card.vue';
 import SelectBusca from '../../SelectBusca.vue';
@@ -85,7 +96,13 @@ const props = defineProps<{
   editavel: boolean;
   marcarPendencias: boolean;
 }>();
-const emit = defineEmits<{ (e: 'justificar', codigoAmostra: string, justificativa: JustificativaSemCassete | null): void }>();
+const emit = defineEmits<{
+  (e: 'justificar', codigoAmostra: string, justificativa: JustificativaSemCassete | null): void;
+  (e: 'imprimir', cassete: CasseteMacroscopia): void;
+  (e: 'imprimir-todos'): void;
+}>();
+
+const cassetesComCodigo = computed(() => props.cassetes.filter((c) => Boolean(c.codigo)));
 
 const store = useMacroscopiaStore();
 const toast = useToast();

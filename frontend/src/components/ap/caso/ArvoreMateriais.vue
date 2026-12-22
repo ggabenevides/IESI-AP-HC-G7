@@ -14,7 +14,19 @@
         <span v-if="item.coloracoesEspeciais?.length" class="text-xs text-gray-600">{{ item.coloracoesEspeciais.map(nomeEspecial).join(', ') }}</span>
         <span v-if="item.tipoItem === 'BLOCO' && item.descricao" class="basis-full text-xs text-gray-500">{{ item.descricao }}</span>
         <Badge v-if="item.origem !== 'ROTINA'" variant="info" size="sm">{{ ORIGENS_ITEM[item.origem] }}</Badge>
-        <span class="ml-auto text-xs text-gray-500">{{ formatarDataHora(item.criadoEm) }} · {{ item.criadoPor.nome }}</span>
+        <span class="ml-auto flex items-center gap-2 text-xs text-gray-500">
+          <span>{{ formatarDataHora(item.criadoEm) }} · {{ item.criadoPor.nome }}</span>
+          <button
+            v-if="permitirImpressao && (item.tipoItem === 'BLOCO' || item.tipoItem === 'LAMINA')"
+            type="button"
+            class="focus-ring rounded p-1 text-gray-500 transition hover:bg-gray-100 hover:text-paper-primary-strong"
+            :aria-label="`Imprimir etiqueta de ${item.tipoItem === 'BLOCO' ? `Cassete ${item.rotulo}` : `Lâmina ${item.rotulo}`}`"
+            title="Imprimir etiqueta"
+            @click="emit('imprimir', item)"
+          >
+            <PrinterIcon class="h-4 w-4" aria-hidden="true" />
+          </button>
+        </span>
         <span v-if="item.codigo === destaque" class="sr-only">(item lido)</span>
       </div>
       <ArvoreMateriais
@@ -23,6 +35,8 @@
         :nivel="nivel + 1"
         :destaque="destaque"
         :nomes-coloracoes="nomesColoracoes"
+        :permitir-impressao="permitirImpressao"
+        @imprimir="emit('imprimir', $event)"
       />
     </li>
   </ul>
@@ -30,7 +44,7 @@
 
 <script setup lang="ts">
 import type { Component } from 'vue';
-import { BeakerIcon, CubeIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from '@heroicons/vue/24/outline';
+import { BeakerIcon, CubeIcon, PrinterIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from '@heroicons/vue/24/outline';
 import Badge from '../../Badge.vue';
 import { NOMES_COLORACOES, NOMES_COLORACOES_LAMINA } from '../../../constants/ap';
 import { formatarDataHora } from '../../../helpers/formato';
@@ -44,9 +58,12 @@ const props = withDefaults(
     nivel?: number;
     destaque?: string;
     nomesColoracoes?: Record<string, string>;
+    permitirImpressao?: boolean;
   }>(),
-  { nivel: 0, destaque: undefined, nomesColoracoes: undefined },
+  { nivel: 0, destaque: undefined, nomesColoracoes: undefined, permitirImpressao: false },
 );
+
+const emit = defineEmits<{ (e: 'imprimir', item: ItemMaterial): void }>();
 
 const nomeLamina = (codigo: string): string =>
   props.nomesColoracoes?.[codigo] ?? NOMES_COLORACOES_LAMINA[codigo] ?? codigo;

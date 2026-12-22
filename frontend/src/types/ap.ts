@@ -111,7 +111,24 @@ export type StatusExameIhq =
 export type CategoriaAuditoria = 'SEGURANCA' | 'NEGOCIO_CLINICO' | 'CONFIGURACAO';
 
 /** Formatos de impressão física disponíveis no navegador. */
-export type TipoImpressao = 'ETIQUETAS' | 'FICHA_TRABALHO';
+export type TipoImpressao = 'ETIQUETAS' | 'FICHA_TRABALHO' | 'ETIQUETAS_MATERIAIS';
+
+/** Item opaco (cassete ou lâmina) para etiqueta térmica — sem dados pessoais do paciente. */
+export interface ItemEtiquetaMaterial {
+  codigo: string;
+  tipoItem: 'BLOCO' | 'LAMINA';
+  rotulo: string;
+  coloracao?: string | null;
+}
+
+/** Dados leves para pré-visualização e impressão de etiquetas de cassetes e lâminas. */
+export interface DadosEtiquetasMateriais {
+  numeroInterno: string;
+  urgente?: boolean;
+  itens: ItemEtiquetaMaterial[];
+  nomesColoracoes?: Record<string, string>;
+  titulo?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Entidades

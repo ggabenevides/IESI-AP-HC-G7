@@ -392,11 +392,23 @@
           </template>
 
           <template #materiais>
-            <p class="mb-3 text-sm font-semibold text-gray-700">{{ totaisMateriais }}</p>
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p class="text-sm font-semibold text-gray-700">{{ totaisMateriais }}</p>
+              <Button
+                v-if="materiaisImprimiveis.length > 0"
+                size="sm"
+                variant="secondary"
+                @click="abrirEtiquetasMateriais()"
+              >
+                <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir etiquetas (blocos e lâminas)
+              </Button>
+            </div>
             <ArvoreMateriais
               :itens="caso.materiais"
               :destaque="itemDestacado"
               :nomes-coloracoes="caso.nomesColoracoes"
+              permitir-impressao
+              @imprimir="(item) => abrirEtiquetasMateriais([item.codigo])"
             />
           </template>
 
@@ -502,6 +514,8 @@
         :show="previaImpressaoAberta"
         :caso="caso"
         :tipo="tipoImpressao"
+        :materiais-etiqueta="dadosEtiquetasMateriais"
+        :selecao-inicial="selecaoEtiquetasMateriais"
         :incluir-laudo="authStore.hasPermission('ficha:imprimir_laudo')"
         @close="previaImpressaoAberta = false"
       />
@@ -520,6 +534,7 @@ import {
   DocumentMagnifyingGlassIcon,
   ExclamationTriangleIcon,
   LockClosedIcon,
+  PrinterIcon,
   XCircleIcon,
 } from '@heroicons/vue/24/outline';
 import Badge from '../../components/Badge.vue';
@@ -563,7 +578,7 @@ import { rotaDoCaso } from '../../helpers/rotas';
 import { ihqService, macroscopiaService, mensagemDeErro } from '../../services/ap';
 import { useCasosStore } from '../../stores/casos';
 import { useAuthStore } from '../../stores/auth';
-import type { CorrecaoLaudoInput, DocumentoClinico, EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
+import type { CorrecaoLaudoInput, DadosEtiquetasMateriais, DocumentoClinico, EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -588,6 +603,7 @@ const salvandoCancelamentoIhq = ref(false);
 const baixandoDocumentoId = ref<number | null>(null);
 const previaImpressaoAberta = ref(false);
 const tipoImpressao = ref<TipoImpressao>('ETIQUETAS');
+const selecaoEtiquetasMateriais = ref<string[] | null>(null);
 
 const STATUS_IHQ_BLOQUEADOS_CANCELAMENTO: StatusExameIhq[] = ['CANCELADA', 'RESULTADO_REGISTRADO', 'RETORNADA_MICROSCOPIA'];
 
@@ -640,7 +656,46 @@ const rotuloStatusDerivado = (derivado: ExameDerivadoResumo): string => {
 };
 
 const abrirPreviaImpressao = (tipo: TipoImpressao) => {
+  selecaoEtiquetasMateriais.value = null;
   tipoImpressao.value = tipo;
+  previaImpressaoAberta.value = true;
+};
+
+/** Coleta recursivamente todos os blocos (cassetes) e lâminas da árvore `caso.materiais`. */
+const coletarBlocosELaminas = (itens: ItemMaterial[], acc: ItemMaterial[] = []): ItemMaterial[] => {
+  for (const item of itens) {
+    if (item.tipoItem === 'BLOCO' || item.tipoItem === 'LAMINA') {
+      acc.push(item);
+    }
+    if (item.filhos.length) {
+      coletarBlocosELaminas(item.filhos, acc);
+    }
+  }
+  return acc;
+};
+
+const materiaisImprimiveis = computed(() => coletarBlocosELaminas(caso.value?.materiais ?? []));
+
+const dadosEtiquetasMateriais = computed<DadosEtiquetasMateriais | null>(() => {
+  if (!caso.value) return null;
+  return {
+    numeroInterno: caso.value.numeroInterno,
+    urgente: caso.value.urgente,
+    titulo: 'Etiquetas de blocos e lâminas',
+    nomesColoracoes: caso.value.nomesColoracoes,
+    itens: materiaisImprimiveis.value.map((item) => ({
+      codigo: item.codigo,
+      tipoItem: item.tipoItem === 'BLOCO' ? 'BLOCO' : 'LAMINA',
+      rotulo: item.rotulo,
+      coloracao: item.coloracao ?? null,
+    })),
+  };
+});
+
+const abrirEtiquetasMateriais = (codigos?: string[]) => {
+  if (!materiaisImprimiveis.value.length) return;
+  selecaoEtiquetasMateriais.value = codigos && codigos.length ? codigos : null;
+  tipoImpressao.value = 'ETIQUETAS_MATERIAIS';
   previaImpressaoAberta.value = true;
 };
 
