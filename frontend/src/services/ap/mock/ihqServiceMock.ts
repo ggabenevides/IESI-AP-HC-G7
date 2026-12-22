@@ -22,6 +22,7 @@ import type {
   StatusExameIhq,
 } from '../../../types/ap';
 import { ServiceError, type IhqService } from '../types';
+import { anticorposAtivosMock } from './catalogoServiceMock';
 import {
   agoraIso,
   copia,
@@ -39,33 +40,6 @@ const STATUS_EXAME_ENCERRADOS = new Set<StatusExameIhq>([
   'RESULTADO_REGISTRADO',
 ]);
 const STATUS_CASO_EXCLUIDOS = new Set(['DEVOLVIDO', 'CANCELADO']);
-
-const CATALOGO_ANTICORPOS_MOCK: AnticorpoCatalogo[] = [
-  'HER2',
-  'PMS2',
-  'MLH1',
-  'MSH6',
-  'MSH2',
-  'P63',
-  'Ki-67',
-  'RE',
-  'RP',
-  'CD20',
-  'CD3',
-  'CD30',
-  'CDX2',
-  'CK7',
-  'CK20',
-  'TTF-1',
-  'S100',
-].map((nome, indice) => ({
-  id: indice + 1,
-  nome,
-  sigla: nome,
-  descricao: null,
-  disponivelInternamentePadrao: true,
-  ativo: true,
-}));
 
 let proximoIdRodadaMock = 100;
 let proximoIdAnticorpoRodadaMock = 1000;
@@ -130,7 +104,7 @@ function montarBancadaMock(caso: CasoAp, ihq: ExameIhq): BancadaIhq {
     ocorrencia,
     editavel,
     blocosDisponiveis: blocosAtivosDoCaso(caso),
-    catalogoAnticorpos: CATALOGO_ANTICORPOS_MOCK,
+    catalogoAnticorpos: anticorposAtivosMock(),
     rodadas: ihq.rodadas ?? [],
   });
 }
@@ -449,8 +423,9 @@ export const ihqServiceMock: IhqService = {
     if (!blocos.length || blocos.some((b) => !blocosAtivos.has(b))) {
       throw new ServiceError(422, 'Selecione ao menos um bloco ativo válido do caso de origem.');
     }
+    const catalogoAtivo = anticorposAtivosMock();
     const anticorposSelecionados = [...new Set(input.anticorpoIds)]
-      .map((id) => CATALOGO_ANTICORPOS_MOCK.find((a) => a.id === id && a.ativo))
+      .map((id) => catalogoAtivo.find((a) => a.id === id && a.ativo))
       .filter((a): a is AnticorpoCatalogo => Boolean(a));
     if (!anticorposSelecionados.length || anticorposSelecionados.length !== new Set(input.anticorpoIds).size) {
       throw new ServiceError(422, 'Selecione apenas anticorpos ativos do catálogo.');
@@ -516,7 +491,7 @@ export const ihqServiceMock: IhqService = {
       for (const item of input.anticorpos) {
         if (remover.has(item.anticorpoId)) continue;
         const existente = rodada.anticorpos.find((a) => a.anticorpoId === item.anticorpoId);
-        const cat = CATALOGO_ANTICORPOS_MOCK.find((a) => a.id === item.anticorpoId && a.ativo);
+        const cat = anticorposAtivosMock().find((a) => a.id === item.anticorpoId && a.ativo);
         if (!existente && !cat) throw new ServiceError(422, 'Anticorpo inválido.');
         novos.push({
           id: existente?.id ?? ++proximoIdAnticorpoRodadaMock,

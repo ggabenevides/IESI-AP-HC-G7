@@ -348,6 +348,8 @@ export interface CasoAp {
   casoOrigemNumero?: string | null;
   tipoDerivacao?: 'REVISAO' | null;
   casoOrigem?: CasoOrigemResumo | null;
+  /** Mapa completo `codigo -> nome` (H&E + colorações ativas e desativadas) para exibição no detalhe. */
+  nomesColoracoes?: Record<string, string>;
   examesDerivados?: ExameDerivadoResumo[];
   /** Cópia da solicitação AGHU que originou o caso. */
   solicitacao: SolicitacaoAghu;
@@ -698,6 +700,8 @@ export interface BancadaMacroscopia {
   /** Versões do laudo; copiar e imprimir usam a vigente. */
   laudos: LaudoMacroscopicoVersao[];
   catalogoColoracoes: ColoracaoEspecial[];
+  /** Mapa completo `codigo -> nome` (ativas e desativadas) para exibir cassetes históricos. */
+  nomesColoracoes?: Record<string, string>;
   justificativasSemCassete: { codigo: JustificativaSemCassete; rotulo: string }[];
 }
 
@@ -781,8 +785,10 @@ export interface BancadaProcessamento {
   } | null;
   cassetes: CasseteMacroscopia[];
   laminas: LaminaProcessamento[];
-  /** H&E e colorações especiais, em código. */
+  /** H&E e colorações especiais ativas, em código. */
   catalogoColoracoes: ColoracaoEspecial[];
+  /** Mapa completo `codigo -> nome` (H&E + ativas e desativadas) para exibir lâminas históricas. */
+  nomesColoracoes?: Record<string, string>;
 }
 
 /** Resposta das operações de lâmina: a lista atualizada (e quantas a sugestão criou). */
@@ -989,6 +995,41 @@ export interface AnticorpoCatalogo {
   descricao: string | null;
   disponivelInternamentePadrao: boolean;
   ativo: boolean;
+}
+
+/** Item administrativo completo de anticorpo (`/api/ap/ihq/catalogos/anticorpos`). */
+export interface AnticorpoCatalogoItem extends AnticorpoCatalogo {
+  criadoPor: Responsavel;
+  criadoEm: string;
+  atualizadoPor: Responsavel;
+  atualizadoEm: string;
+}
+
+export interface AnticorpoInput {
+  nome: string;
+  sigla?: string | null;
+  descricao?: string | null;
+  disponivelInternamentePadrao: boolean;
+}
+
+/** Item administrativo completo de coloração especial (`/api/ap/catalogos/coloracoes`). */
+export interface ColoracaoEspecialItem extends ColoracaoEspecial {
+  id: number;
+  ativo: boolean;
+  criadoPor: Responsavel;
+  criadoEm: string;
+  atualizadoPor: Responsavel;
+  atualizadoEm: string;
+}
+
+export interface ColoracaoEspecialInput {
+  codigo: string;
+  nome: string;
+}
+
+export interface FiltrosCatalogo {
+  busca?: string;
+  incluirDesativados?: boolean;
 }
 
 /** Dados da tela da bancada da IHQ (`GET /api/ap/ihq/bancada?codigo=`). */

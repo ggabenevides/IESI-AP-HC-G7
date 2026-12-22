@@ -21,6 +21,7 @@ import {
   type AghuService,
   type AuditoriaService,
   type CasoService,
+  type CatalogoService,
   type IhqService,
   type MacroscopiaService,
   type MascaraService,
@@ -187,5 +188,30 @@ export const ihqServiceHttp: IhqService = {
   atualizarRodada: (input) => requisicao(() => api.put('/api/ap/ihq/rodadas', input)),
   concluirRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/conclusao', input)),
   concluirExame: (input) => requisicao(() => api.post('/api/ap/ihq/conclusao', input)),
+};
+
+/** Gestão administrativa (`ihq:gerenciar_catalogos`) e leitura ativa de colorações pelas bancadas. */
+export const catalogoServiceHttp: CatalogoService = {
+  listarAnticorpos: (filtros = {}) => {
+    const params: Record<string, string | boolean> = {};
+    if (filtros.busca?.trim()) params.busca = filtros.busca.trim();
+    if (filtros.incluirDesativados) params.incluirDesativados = true;
+    return requisicao(() => api.get('/api/ap/ihq/catalogos/anticorpos', { params }));
+  },
+  criarAnticorpo: (input) => requisicao(() => api.post('/api/ap/ihq/catalogos/anticorpos', input)),
+  atualizarAnticorpo: (id, input) => requisicao(() => api.put(`/api/ap/ihq/catalogos/anticorpos/${id}`, input)),
+  alterarSituacaoAnticorpo: (id, ativo) =>
+    requisicao(() => api.patch(`/api/ap/ihq/catalogos/anticorpos/${id}/situacao`, { ativo })),
+  listarColoracoes: (filtros = {}) => {
+    const params: Record<string, string | boolean> = {};
+    if (filtros.busca?.trim()) params.busca = filtros.busca.trim();
+    if (filtros.incluirDesativados) params.incluirDesativados = true;
+    return requisicao(() => api.get('/api/ap/catalogos/coloracoes', { params }));
+  },
+  listarColoracoesAtivas: () => requisicao(() => api.get('/api/ap/catalogos/coloracoes/ativas')),
+  criarColoracao: (input) => requisicao(() => api.post('/api/ap/catalogos/coloracoes', input)),
+  atualizarColoracao: (id, input) => requisicao(() => api.put(`/api/ap/catalogos/coloracoes/${id}`, input)),
+  alterarSituacaoColoracao: (id, ativo) =>
+    requisicao(() => api.patch(`/api/ap/catalogos/coloracoes/${id}/situacao`, { ativo })),
 };
 

@@ -22,7 +22,9 @@ from ...models.ap_reception import (
 from ..interfaces.reception_provider_interface import ReceptionProviderInterface
 from ...helpers.caso_etapa_helper import etapas_para_backfill
 from ...helpers.laudo_macroscopia_helper import registro_etapa
+from ...helpers.processamento_helper import NOMES_COLORACOES_LAMINA
 from .caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
+from .catalogo_sqlite_provider import CatalogoSqliteProvider
 from .ihq_sqlite_provider import IhqSqliteProvider
 from .macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 
@@ -41,6 +43,7 @@ _RELACOES_CASO = {
     "devolucoes",
     "historico",
     "laudoMacroscopico",
+    "nomesColoracoes",
 }
 
 
@@ -693,10 +696,19 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         # exibe o texto da sua versão mais recente (corrigida, se houver correção).
         laudos = await self.macroscopia.listar_laudos(registro.numero_interno)
         texto_por_registro = {item["registroMacroscopiaId"]: item["texto"] for item in laudos}
+        itens_coloracoes = await CatalogoSqliteProvider(self.session).listar_coloracoes(
+            incluir_desativados=True
+        )
+        nomes_coloracoes = {
+            **NOMES_COLORACOES_LAMINA,
+            **{item["codigo"]: item["nome"] for item in itens_coloracoes},
+            "HE": "H&E",
+        }
+        payload["nomesColoracoes"] = nomes_coloracoes
         payload["registros"] = [
             *payload.get("registros", []),
             *(
-                registro_etapa(item, texto_por_registro.get(item["id"]))
+                registro_etapa(item, texto_por_registro.get(item["id"]), nomes_coloracoes)
                 for item in await self.macroscopia.listar_concluidos(registro.numero_interno)
             ),
         ]

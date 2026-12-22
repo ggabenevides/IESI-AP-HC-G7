@@ -99,6 +99,7 @@ const props = defineProps<{
   id: string;
   cassete: CasseteMacroscopia;
   catalogo: ColoracaoEspecial[];
+  nomesColoracoes?: Record<string, string>;
   editavel: boolean;
   removendo: boolean;
   marcarPendencias: boolean;
@@ -122,7 +123,10 @@ function reiniciar(): void {
 }
 watch(() => props.cassete, reiniciar, { immediate: true, deep: true });
 
-const nomes = computed(() => Object.fromEntries(props.catalogo.map((item) => [item.codigo, item.nome])));
+const nomes = computed(() => ({
+  ...Object.fromEntries(props.catalogo.map((item) => [item.codigo, item.nome])),
+  ...(props.nomesColoracoes ?? {}),
+}));
 const opcoesColoracao = computed(() =>
   props.catalogo.filter((item) => !local.coloracoesEspeciais.includes(item.codigo)).map((item) => ({ valor: item.codigo, rotulo: item.nome })),
 );

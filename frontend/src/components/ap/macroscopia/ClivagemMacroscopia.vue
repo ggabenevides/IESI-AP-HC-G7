@@ -33,6 +33,7 @@
           :key="cassete.codigo"
           :cassete="cassete"
           :catalogo="catalogo"
+          :nomes-coloracoes="nomesEfetivos"
           :editavel="editavel"
           :removendo="ocupado === cassete.codigo"
           :marcar-pendencias="marcarPendencias"
@@ -76,6 +77,7 @@ const props = defineProps<{
   amostras: AmostraMacroscopia[];
   cassetes: CasseteMacroscopia[];
   catalogo: ColoracaoEspecial[];
+  nomesColoracoes?: Record<string, string>;
   justificativasDisponiveis: { codigo: JustificativaSemCassete; rotulo: string }[];
   /** Justificativas do formulário (vão no rascunho, com a descrição de cada amostra). */
   justificativas: Record<string, JustificativaSemCassete | null>;
@@ -89,6 +91,11 @@ const store = useMacroscopiaStore();
 const toast = useToast();
 /** Ação em andamento: código da amostra, do cassete ou `atalho`. */
 const ocupado = ref<string | null>(null);
+
+const nomesEfetivos = computed(() => ({
+  ...(props.nomesColoracoes ?? {}),
+  ...Object.fromEntries(props.catalogo.map((item) => [item.codigo, item.nome])),
+}));
 
 /** Totais na bancada: `2 cassete(s) · 5 fragmento(s)`; com “Vários”, `5 fragmento(s) + vários` (nunca inventa número). */
 const totaisDaBancada = computed(() => {

@@ -12,11 +12,13 @@ from ..controllers.etapa_setor_controller import SituacaoFila
 from ..controllers.processamento_controller import ProcessamentoController
 from ..dependencies import (
     get_caso_etapa_provider,
+    get_catalogo_provider,
     get_macroscopia_provider,
     get_processamento_provider,
     get_reception_provider,
 )
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.catalogo_provider_interface import CatalogoProviderInterface
 from ..providers.interfaces.macroscopia_provider_interface import MacroscopiaProviderInterface
 from ..providers.interfaces.processamento_provider_interface import ProcessamentoProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
@@ -42,10 +44,13 @@ class _Dependencias:
         etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
         laminas: ProcessamentoProviderInterface = Depends(get_processamento_provider),
         macroscopia: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+        catalogo: CatalogoProviderInterface = Depends(get_catalogo_provider),
         session: AsyncSession = Depends(get_app_db_session),
     ):
         self.session = session
-        self.controller = ProcessamentoController(casos, etapas, session, laminas, macroscopia)
+        self.controller = ProcessamentoController(
+            casos, etapas, session, laminas, macroscopia, catalogo
+        )
 
 
 @router.get("/fila")

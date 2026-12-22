@@ -26,8 +26,9 @@ import {
   textoConsolidado,
   totaisClivagem,
 } from '../../../helpers/laudoMacroscopia';
-import { CATALOGO_COLORACOES, ETAPAS, MOTIVOS_NC_BANCADA, NOMES_COLORACOES, TIPOS_NAO_CONFORMIDADE } from '../../../constants/ap';
+import { ETAPAS, MOTIVOS_NC_BANCADA, TIPOS_NAO_CONFORMIDADE } from '../../../constants/ap';
 import { ServiceError, type MacroscopiaService } from '../types';
+import { coloracoesAtivasMock, nomesColoracoesMock } from './catalogoServiceMock';
 import { agoraIso, casoInterno, copia, latencia, montarCaso, normalizarCodigo, registrarAuditoria, registrarHistorico } from './util';
 
 export const STATUS_FORA_DA_FILA = new Set(['DEVOLVIDO', 'CANCELADO']);
@@ -152,16 +153,20 @@ function sincronizarArvore(caso: CasoAp): void {
   }
 }
 
-function camposCassete(input: { quantidadeFragmentos?: number | null; fragmentosVarios?: boolean; descricao?: string | null; coloracoesEspeciais?: string[] }) {
+function camposCassete(
+  input: { quantidadeFragmentos?: number | null; fragmentosVarios?: boolean; descricao?: string | null; coloracoesEspeciais?: string[] },
+  preservadas: Set<string> = new Set(),
+) {
   const quantidade = input.quantidadeFragmentos ?? null;
   const varios = !!input.fragmentosVarios;
   if (quantidade && varios) throw new ServiceError(422, 'Informe a quantidade de fragmentos (1 a 10) ou “Vários”, não os dois.');
   if (quantidade !== null && (quantidade < 1 || quantidade > 10)) throw new ServiceError(400, "Erro de validação no campo 'quantidadeFragmentos'.");
+  const ativas = new Set(coloracoesAtivasMock().map((item) => item.codigo));
   const coloracoes: string[] = [];
   for (const bruto of input.coloracoesEspeciais ?? []) {
     const codigo = bruto.trim().toUpperCase();
     if (codigo === 'HE') throw new ServiceError(422, 'A H&E é feita em todo cassete e não precisa ser marcada.');
-    if (!NOMES_COLORACOES[codigo]) throw new ServiceError(422, `A coloração ${bruto} não está no catálogo.`);
+    if (!ativas.has(codigo) && !preservadas.has(codigo)) throw new ServiceError(422, `A coloração ${bruto} não está ativa no catálogo.`);
     if (!coloracoes.includes(codigo)) coloracoes.push(codigo);
   }
   return { quantidadeFragmentos: varios ? null : quantidade, fragmentosVarios: varios, descricao: input.descricao?.trim() || null, coloracoesEspeciais: coloracoes };
@@ -232,7 +237,8 @@ function bancada(caso: CasoAp): BancadaMacroscopia {
     editavel: ocorrencia?.status === 'EM_ANDAMENTO' && !STATUS_BLOQUEADOS[caso.status] && (!registro || registro.situacao === 'RASCUNHO'),
     cassetes: cassetesAtivos(caso.numeroInterno),
     laudos: copia(caso.laudoMacroscopico ?? []),
-    catalogoColoracoes: CATALOGO_COLORACOES.map((item) => ({ ...item })),
+    catalogoColoracoes: coloracoesAtivasMock(),
+    nomesColoracoes: nomesColoracoesMock(),
     justificativasSemCassete: Object.entries(JUSTIFICATIVAS_SEM_CASSETE).map(([codigo, rotulo]) => ({
       codigo: codigo as keyof typeof JUSTIFICATIVAS_SEM_CASSETE,
       rotulo: rotulo[0].toUpperCase() + rotulo.slice(1),
@@ -364,7 +370,8 @@ export const macroscopiaServiceMock: MacroscopiaService = {
       ]),
     ];
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
-    const clivagem = (item: DescricaoAmostraMacroscopia) => resumoClivagemAmostra(item.cassetes ?? [], item.justificativaSemCassete, NOMES_COLORACOES);
+    const nomesColoracoes = nomesColoracoesMock();
+    const clivagem = (item: DescricaoAmostraMacroscopia) => resumoClivagemAmostra(item.cassetes ?? [], item.justificativaSemCassete, nomesColoracoes);
     const laudo = input.textoLaudo.trim() || textoConsolidado(caso.numeroInterno, descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })));
     const { registro } = gravar(input, usuario, laudo, descricoes);
     const ocorrencia = ocorrenciaAtiva(caso)!;
@@ -417,7 +424,7 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     const cassete = cassetedaOcorrencia(caso, input.codigo, ocorrencia);
     const anterior = { ...cassete };
     const rotulo = validarRotulo(input.rotulo, cassete.codigoAmostra, cassetesAtivos(caso.numeroInterno), cassete.codigo);
-    Object.assign(cassete, { rotulo, ...camposCassete(input) });
+    Object.assign(cassete, { rotulo, ...camposCassete(input, new Set(anterior.coloracoesEspeciais)) });
     sincronizarArvore(caso);
     registrarAuditoria(usuario, 'MACROSCOPIA_CASSETE_ALTERADO', `item_material:${cassete.codigo}`, anterior, { ...cassete });
     return { cassetes: cassetesAtivos(caso.numeroInterno) };

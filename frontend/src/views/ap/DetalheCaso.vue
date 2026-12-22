@@ -352,7 +352,11 @@
 
           <template #materiais>
             <p class="mb-3 text-sm font-semibold text-gray-700">{{ totaisMateriais }}</p>
-            <ArvoreMateriais :itens="caso.materiais" :destaque="itemDestacado" />
+            <ArvoreMateriais
+              :itens="caso.materiais"
+              :destaque="itemDestacado"
+              :nomes-coloracoes="caso.nomesColoracoes"
+            />
           </template>
 
           <template #ncs>

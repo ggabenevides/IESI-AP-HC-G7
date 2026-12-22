@@ -4,6 +4,7 @@
 import { db, proximoId } from '../../../mocks/ap/db';
 import type { AuditLog, CasoAp, HistoricoCaso, Responsavel } from '../../../types/ap';
 import { ServiceError } from '../types';
+import { nomesColoracoesLaminaMock } from './catalogoServiceMock';
 
 /** Latência simulada das chamadas, em milissegundos. */
 const LATENCIA_MS = 300;
@@ -70,6 +71,7 @@ export function montarCaso(caso: CasoAp): CasoAp {
   ].sort((a, b) => (a.data ?? '').localeCompare(b.data ?? ''));
   const composto: CasoAp = {
     ...caso,
+    nomesColoracoes: nomesColoracoesLaminaMock(),
     examesDerivados: derivados,
     conferencia: db.conferencias.find((c) => c.casoNumero === caso.numeroInterno && c.resultado === 'ACEITA'),
     naoConformidades: db.naoConformidades.filter((nc) => nc.casoNumero === caso.numeroInterno),

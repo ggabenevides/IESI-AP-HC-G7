@@ -14,7 +14,11 @@ def rotulo_amostra(amostra: dict[str, Any]) -> str:
     return f"Amostra {amostra['numeroAmostra']}" + (f" ({descricao})" if descricao else "")
 
 
-def texto_consolidado(numero_interno: str, descricoes: list[dict[str, Any]]) -> str:
+def texto_consolidado(
+    numero_interno: str,
+    descricoes: list[dict[str, Any]],
+    nomes_coloracoes: dict[str, str] | None = None,
+) -> str:
     """Número interno no topo e um parágrafo por amostra (guardado no sistema, decisão D1 de 08/12).
 
     Com a clivagem registrada, cada parágrafo termina com os cassetes da amostra (ou a justificativa).
@@ -22,7 +26,7 @@ def texto_consolidado(numero_interno: str, descricoes: list[dict[str, Any]]) -> 
     paragrafos = []
     for item in descricoes:
         paragrafo = f"{rotulo_amostra(item)}: {(item.get('texto') or '').strip()}"
-        if clivagem := resumo_clivagem_amostra(item):
+        if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
             paragrafo += f"\n{clivagem}"
         paragrafos.append(paragrafo)
     return "\n\n".join([numero_interno, *paragrafos])
@@ -32,7 +36,11 @@ def _sim_nao(valor: bool | None) -> str:
     return "Não informado" if valor is None else ("Sim" if valor else "Não")
 
 
-def registro_etapa(registro: dict[str, Any], texto_laudo: str | None = None) -> dict[str, Any]:
+def registro_etapa(
+    registro: dict[str, Any],
+    texto_laudo: str | None = None,
+    nomes_coloracoes: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Converte um registro concluído no formato `RegistroEtapa` já exibido pelo detalhe do caso.
 
     `texto_laudo` é a versão mais recente do laudo ligada ao registro (add-macroscopy-report).
@@ -52,7 +60,7 @@ def registro_etapa(registro: dict[str, Any], texto_laudo: str | None = None) -> 
         campos.append({"rotulo": "Clivagem", "valor": totais_clivagem(cassetes)})
     for item in amostras:
         campos.append({"rotulo": rotulo_amostra(item), "valor": (item.get("texto") or "").strip()})
-        if clivagem := resumo_clivagem_amostra(item):
+        if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
             campos.append({"rotulo": f"Clivagem da amostra {item['numeroAmostra']}", "valor": clivagem})
     return {
         "etapa": "MACROSCOPIA",

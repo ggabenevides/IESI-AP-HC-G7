@@ -15,6 +15,7 @@ from .providers.fixtures.reception_requests import carregar_estado_demo, solicit
 from .providers.implementations.reception_sqlite_provider import ReceptionSqliteProvider
 from .providers.implementations.caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
 from .providers.implementations.ihq_sqlite_provider import IhqSqliteProvider
+from .providers.implementations.catalogo_sqlite_provider import CatalogoSqliteProvider
 from .providers.implementations.macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 from .auth.auth import identidade_mock_disponivel
 from .auth.user_registry import seed_mock_authorization
@@ -69,6 +70,8 @@ async def lifespan(app: FastAPI):
             if await MacroscopiaSqliteProvider(session).sincronizar_laudos_legados():
                 await session.commit()
             if await IhqSqliteProvider(session).sincronizar_ihqs_legadas():
+                await session.commit()
+            if await CatalogoSqliteProvider(session).garantir_coloracoes_iniciais():
                 await session.commit()
 
     yield
@@ -148,6 +151,7 @@ if os.path.exists(static_dir):
 from .routers import (
     admin,
     auth,
+    catalogos,
     documentos,
     health,
     ihq,
@@ -169,6 +173,7 @@ app.include_router(macroscopia.router)
 app.include_router(mascaras.router)
 app.include_router(processamento.router)
 app.include_router(ihq.router)
+app.include_router(catalogos.router)
 app.include_router(microscopy.router)
 app.include_router(documentos.router)
 app.include_router(painel.router)

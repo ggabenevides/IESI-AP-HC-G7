@@ -9,15 +9,21 @@
         <component :is="icones[item.tipoItem]" class="h-5 w-5 shrink-0 text-gray-500" aria-hidden="true" />
         <span class="font-bold tabular-nums text-gray-900">{{ item.codigo }}</span>
         <span class="text-gray-700">{{ item.tipoItem === 'BLOCO' ? `Cassete ${item.rotulo}` : item.tipoItem === 'LAMINA' ? `Lâmina ${item.rotulo}` : item.rotulo }}</span>
-        <span v-if="item.tipoItem === 'LAMINA' && item.coloracao" class="text-xs text-gray-600">{{ NOMES_COLORACOES_LAMINA[item.coloracao] ?? item.coloracao }}</span>
+        <span v-if="item.tipoItem === 'LAMINA' && item.coloracao" class="text-xs text-gray-600">{{ nomeLamina(item.coloracao) }}</span>
         <span v-if="item.tipoItem === 'BLOCO' && textoFragmentos(item)" class="text-xs text-gray-600">{{ textoFragmentos(item) }}</span>
-        <span v-if="item.coloracoesEspeciais?.length" class="text-xs text-gray-600">{{ item.coloracoesEspeciais.map((c) => NOMES_COLORACOES[c] ?? c).join(', ') }}</span>
+        <span v-if="item.coloracoesEspeciais?.length" class="text-xs text-gray-600">{{ item.coloracoesEspeciais.map(nomeEspecial).join(', ') }}</span>
         <span v-if="item.tipoItem === 'BLOCO' && item.descricao" class="basis-full text-xs text-gray-500">{{ item.descricao }}</span>
         <Badge v-if="item.origem !== 'ROTINA'" variant="info" size="sm">{{ ORIGENS_ITEM[item.origem] }}</Badge>
         <span class="ml-auto text-xs text-gray-500">{{ formatarDataHora(item.criadoEm) }} · {{ item.criadoPor.nome }}</span>
         <span v-if="item.codigo === destaque" class="sr-only">(item lido)</span>
       </div>
-      <ArvoreMateriais v-if="item.filhos.length" :itens="item.filhos" :nivel="nivel + 1" :destaque="destaque" />
+      <ArvoreMateriais
+        v-if="item.filhos.length"
+        :itens="item.filhos"
+        :nivel="nivel + 1"
+        :destaque="destaque"
+        :nomes-coloracoes="nomesColoracoes"
+      />
     </li>
   </ul>
 </template>
@@ -32,7 +38,21 @@ import { textoFragmentos } from '../../../helpers/laudoMacroscopia';
 import type { ItemMaterial, OrigemItemMaterial, TipoItemMaterial } from '../../../types/ap';
 
 /** Árvore recursiva amostra → bloco/cell-block → lâmina; o cassete (BLOCO) mostra fragmentos e colorações. */
-withDefaults(defineProps<{ itens: ItemMaterial[]; nivel?: number; destaque?: string }>(), { nivel: 0, destaque: undefined });
+const props = withDefaults(
+  defineProps<{
+    itens: ItemMaterial[];
+    nivel?: number;
+    destaque?: string;
+    nomesColoracoes?: Record<string, string>;
+  }>(),
+  { nivel: 0, destaque: undefined, nomesColoracoes: undefined },
+);
+
+const nomeLamina = (codigo: string): string =>
+  props.nomesColoracoes?.[codigo] ?? NOMES_COLORACOES_LAMINA[codigo] ?? codigo;
+
+const nomeEspecial = (codigo: string): string =>
+  props.nomesColoracoes?.[codigo] ?? NOMES_COLORACOES[codigo] ?? codigo;
 
 const icones: Record<TipoItemMaterial, Component> = {
   AMOSTRA: BeakerIcon,

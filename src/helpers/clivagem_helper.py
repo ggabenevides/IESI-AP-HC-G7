@@ -81,18 +81,23 @@ def texto_fragmentos(cassete: dict[str, Any]) -> str | None:
     return f"{quantidade} fragmento{'s' if quantidade > 1 else ''}"
 
 
-def resumo_cassete(cassete: dict[str, Any]) -> str:
+def resumo_cassete(
+    cassete: dict[str, Any], nomes_coloracoes: dict[str, str] | None = None
+) -> str:
     """`A (2 fragmentos; Giemsa)` para o texto do laudo e o detalhe do caso."""
+    nomes = nomes_coloracoes if nomes_coloracoes is not None else NOMES_COLORACOES
     partes = [texto_fragmentos(cassete) or "fragmentos não informados"]
-    partes.extend(NOMES_COLORACOES.get(codigo, codigo) for codigo in cassete.get("coloracoesEspeciais") or [])
+    partes.extend(nomes.get(codigo, codigo) for codigo in cassete.get("coloracoesEspeciais") or [])
     return f"{cassete['rotulo']} ({'; '.join(partes)})"
 
 
-def resumo_clivagem_amostra(amostra: dict[str, Any]) -> str | None:
+def resumo_clivagem_amostra(
+    amostra: dict[str, Any], nomes_coloracoes: dict[str, str] | None = None
+) -> str | None:
     """Linha da clivagem de uma amostra no laudo: cassetes ou a justificativa da ausência."""
     cassetes = amostra.get("cassetes") or []
     if cassetes:
-        return "Cassetes: " + ", ".join(resumo_cassete(item) for item in cassetes) + "."
+        return "Cassetes: " + ", ".join(resumo_cassete(item, nomes_coloracoes) for item in cassetes) + "."
     justificativa = JUSTIFICATIVAS_SEM_CASSETE.get(amostra.get("justificativaSemCassete") or "")
     return f"Sem cassete: {justificativa}." if justificativa else None
 

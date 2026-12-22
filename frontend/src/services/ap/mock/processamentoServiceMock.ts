@@ -4,8 +4,9 @@
  */
 import { db } from '../../../mocks/ap/db';
 import type { BancadaProcessamento, CasoAp, CasseteMacroscopia, ItemMaterial, LaminaProcessamento, Responsavel, SituacaoFilaMacroscopia } from '../../../types/ap';
-import { ETAPAS, NOMES_COLORACOES_LAMINA } from '../../../constants/ap';
+import { ETAPAS } from '../../../constants/ap';
 import { ServiceError, type ProcessamentoService } from '../types';
+import { coloracoesAtivasMock, nomesColoracoesLaminaMock } from './catalogoServiceMock';
 import {
   ROTULOS_ROTA,
   STATUS_BLOQUEADOS,
@@ -68,7 +69,8 @@ function bancada(caso: CasoAp): BancadaProcessamento {
       : null,
     cassetes,
     laminas: laminasAtivas(caso.numeroInterno, cassetes),
-    catalogoColoracoes: Object.entries(NOMES_COLORACOES_LAMINA).map(([codigo, nome]) => ({ codigo, nome })),
+    catalogoColoracoes: [{ codigo: 'HE', nome: 'H&E' }, ...coloracoesAtivasMock()],
+    nomesColoracoes: nomesColoracoesLaminaMock(),
   };
 }
 
@@ -169,7 +171,8 @@ export const processamentoServiceMock: ProcessamentoService = {
     const cassete = cassetesAtivos(caso.numeroInterno).find((item) => item.codigo === codigoCassete);
     if (!cassete) throw new ServiceError(422, `O cassete ${codigoCassete} não pertence a este caso.`);
     const coloracao = input.coloracao.trim().toUpperCase();
-    if (!NOMES_COLORACOES_LAMINA[coloracao]) throw new ServiceError(422, `A coloração ${input.coloracao} não está no catálogo.`);
+    const ativas = new Set(['HE', ...coloracoesAtivasMock().map((item) => item.codigo)]);
+    if (!ativas.has(coloracao)) throw new ServiceError(422, `A coloração ${input.coloracao} não está ativa no catálogo.`);
     const criada = novaLamina(caso, cassete, coloracao, ocorrencia.sequencia, usuario);
     registrarAuditoria(usuario, 'PROCESSAMENTO_LAMINA_CRIADA', `item_material:${criada.codigo}`, null, { ...criada });
     return resposta(caso);
@@ -205,7 +208,8 @@ export const processamentoServiceMock: ProcessamentoService = {
     caso.etapas.push({ etapa: 'MICROSCOPIA', sequencia: Math.max(...caso.etapas.map((e) => e.sequencia)) + 1, status: 'PENDENTE' });
     Object.assign(caso, { status: 'EM_MICROSCOPIA', etapaAtual: 'MICROSCOPIA', etapaAtualDesde: agora });
     const rota = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento;
-    const nome = (codigo: string) => NOMES_COLORACOES_LAMINA[codigo] ?? codigo;
+    const nomes = nomesColoracoesLaminaMock();
+    const nome = (codigo: string) => nomes[codigo] ?? codigo;
     caso.registros.push({
       etapa: 'PROCESSAMENTO', titulo: 'Processamento técnico', responsavel: usuario, registradoEm: agora,
       campos: [

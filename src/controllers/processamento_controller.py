@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..helpers.clivagem_helper import ordem_rotulo
+from ..helpers.clivagem_helper import COLORACAO_IMPLICITA, ordem_rotulo
 from ..helpers.fluxo_helper import STATUS_CASO_POR_ETAPA, proxima_etapa
 from ..helpers.processamento_helper import (
     COLORACOES_LAMINA,
@@ -15,6 +15,7 @@ from ..helpers.processamento_helper import (
     rotulo_lamina,
 )
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.catalogo_provider_interface import CatalogoProviderInterface
 from ..providers.interfaces.macroscopia_provider_interface import MacroscopiaProviderInterface
 from ..providers.interfaces.processamento_provider_interface import ProcessamentoProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
@@ -50,10 +51,33 @@ class ProcessamentoController(EtapaSetorController):
         session: AsyncSession,
         laminas: ProcessamentoProviderInterface | None = None,
         macroscopia: MacroscopiaProviderInterface | None = None,
+        catalogo: CatalogoProviderInterface | None = None,
     ):
         super().__init__(casos, etapas, session)
         self._laminas = laminas
         self._macroscopia = macroscopia
+        self._catalogo = catalogo
+
+    async def _coloracoes_ativas_lamina(self) -> list[dict[str, str]]:
+        """H&E implícita seguida das colorações especiais ativas do banco."""
+        if self._catalogo is None:
+            return list(COLORACOES_LAMINA)
+        itens = await self._catalogo.listar_coloracoes(incluir_desativados=False)
+        return [
+            {"codigo": COLORACAO_IMPLICITA, "nome": "H&E"},
+            *[{"codigo": item["codigo"], "nome": item["nome"]} for item in itens],
+        ]
+
+    async def _nomes_coloracoes_lamina(self) -> dict[str, str]:
+        """Mapa completo `codigo -> nome` (H&E + ativas e desativadas) para preservação histórica."""
+        if self._catalogo is None:
+            return dict(NOMES_COLORACOES_LAMINA)
+        itens = await self._catalogo.listar_coloracoes(incluir_desativados=True)
+        return {
+            **NOMES_COLORACOES_LAMINA,
+            **{item["codigo"]: item["nome"] for item in itens},
+            COLORACAO_IMPLICITA: "H&E",
+        }
 
     @property
     def laminas(self) -> ProcessamentoProviderInterface:
@@ -106,7 +130,8 @@ class ProcessamentoController(EtapaSetorController):
             } if macro else None,
             "cassetes": cassetes,
             "laminas": await self._laminas_ordenadas(numero, cassetes),
-            "catalogoColoracoes": COLORACOES_LAMINA,
+            "catalogoColoracoes": await self._coloracoes_ativas_lamina(),
+            "nomesColoracoes": await self._nomes_coloracoes_lamina(),
         }
 
     async def _ocorrencia_editavel(self, caso: dict[str, Any]) -> dict[str, Any]:
@@ -186,8 +211,9 @@ class ProcessamentoController(EtapaSetorController):
         if cassete is None:
             raise HTTPException(status_code=422, detail=f"O cassete {codigo_cassete} não pertence a este caso.")
         coloracao = entrada["coloracao"].strip().upper()
-        if coloracao not in NOMES_COLORACOES_LAMINA:
-            raise HTTPException(status_code=422, detail=f"A coloração {entrada['coloracao']} não está no catálogo.")
+        codigos_ativos = {item["codigo"] for item in await self._coloracoes_ativas_lamina()}
+        if coloracao not in codigos_ativos:
+            raise HTTPException(status_code=422, detail=f"A coloração {entrada['coloracao']} não está ativa no catálogo.")
         todas = await self.laminas.listar_laminas(numero, incluir_removidas=True)
         criada = await self._nova_lamina(numero, cassete, coloracao, ocorrencia, responsavel_autenticado(usuario), agora_iso(), todas)
         await _auditar(self.session, usuario, ip, "PROCESSAMENTO_LAMINA_CRIADA", f"item_material:{criada['codigo']}", None, criada)
@@ -235,8 +261,14 @@ class ProcessamentoController(EtapaSetorController):
             raise HTTPException(status_code=409, detail=f"O processamento do caso {numero} já foi concluído por outro usuário.")
         proxima = await self.etapas.abrir_ocorrencia(numero, destino)
         macro = await self.macroscopia.buscar_ultimo_concluido(numero)
+        nomes_coloracoes = await self._nomes_coloracoes_lamina()
         registro = registro_etapa_processamento(
-            cassetes, laminas, (macro or {}).get("rotaProcessamento"), responsavel, agora,
+            cassetes,
+            laminas,
+            (macro or {}).get("rotaProcessamento"),
+            responsavel,
+            agora,
+            nomes_coloracoes=nomes_coloracoes,
         )
 
         status_anterior, etapa_anterior = caso["status"], caso.get("etapaAtual")

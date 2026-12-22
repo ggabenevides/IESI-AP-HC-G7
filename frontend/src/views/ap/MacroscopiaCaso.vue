@@ -133,7 +133,8 @@
           :numero-interno="bancada.caso.numeroInterno"
           :amostras="bancada.amostras"
           :cassetes="bancada.cassetes"
-          :catalogo="bancada.catalogoColoracoes"
+          :catalogo="catalogoColoracoesAtivas"
+          :nomes-coloracoes="nomesColoracoes"
           :justificativas-disponiveis="bancada.justificativasSemCassete"
           :justificativas="form.justificativas"
           :erros="erros.clivagem"
@@ -222,10 +223,10 @@ import HistoricoLaudoMacroscopico from '../../components/ap/laudo/HistoricoLaudo
 import { STATUS_CASO } from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
 import { resumoClivagemAmostra, rotuloAmostra, textoConsolidado } from '../../helpers/laudoMacroscopia';
-import { mascaraService, mensagemDeErro, ServiceError } from '../../services/ap';
+import { catalogoService, mascaraService, mensagemDeErro, ServiceError } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useMacroscopiaStore } from '../../stores/macroscopia';
-import type { AmostraMacroscopia, JustificativaSemCassete, MascaraTexto, RegistroMacroscopiaInput, ResultadoNaoConformidadeMacroscopia, RotaProcessamento } from '../../types/ap';
+import type { AmostraMacroscopia, ColoracaoEspecial, JustificativaSemCassete, MascaraTexto, RegistroMacroscopiaInput, ResultadoNaoConformidadeMacroscopia, RotaProcessamento } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -250,6 +251,15 @@ const corrigindo = ref(false);
 /** Máscaras ativas para o seletor de cada amostra (M8); sem máscara cadastrada, o botão não aparece. */
 const mascaras = ref<MascaraTexto[]>([]);
 const amostraMascara = ref<AmostraMacroscopia | null>(null);
+const coloracoesAtivas = ref<ColoracaoEspecial[] | null>(null);
+
+async function carregarColoracoesAtivas(): Promise<void> {
+  try {
+    coloracoesAtivas.value = await catalogoService.listarColoracoesAtivas();
+  } catch {
+    coloracoesAtivas.value = null;
+  }
+}
 
 function aplicarMascara(texto: string, mascaraId: number): void {
   const codigo = amostraMascara.value!.codigoAmostra;
@@ -315,7 +325,11 @@ const erros = reactive({
   clivagem: {} as Record<string, string>,
 });
 
-const nomesColoracoes = computed(() => Object.fromEntries((bancada.value?.catalogoColoracoes ?? []).map((c) => [c.codigo, c.nome])));
+const catalogoColoracoesAtivas = computed(() => coloracoesAtivas.value ?? bancada.value?.catalogoColoracoes ?? []);
+const nomesColoracoes = computed(() => ({
+  ...(bancada.value?.nomesColoracoes ?? {}),
+  ...Object.fromEntries(catalogoColoracoesAtivas.value.map((c) => [c.codigo, c.nome])),
+}));
 const cassetesDa = (codigoAmostra: string) => (bancada.value?.cassetes ?? []).filter((c) => c.codigoAmostra === codigoAmostra);
 
 /** Mesmo texto que o backend grava na conclusão, com os cassetes (ou a justificativa) de cada amostra. */
@@ -376,7 +390,7 @@ async function recarregar(): Promise<void> {
   // Não mostra, nem por um instante, a bancada de outro caso aberta antes.
   if (store.bancada?.caso.numeroInterno !== props.numero.trim().toUpperCase()) store.bancada = null;
   try {
-    await store.abrirBancada(props.numero);
+    await Promise.all([store.abrirBancada(props.numero), carregarColoracoesAtivas()]);
     preencher();
   } catch (erro) {
     erroCarga.value = mensagemDeErro(erro);

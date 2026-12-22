@@ -120,9 +120,10 @@ import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
 import { ETAPAS, STATUS_CASO } from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
 import { rotuloAmostra, textoFragmentos } from '../../helpers/laudoMacroscopia';
-import { mensagemDeErro } from '../../services/ap';
+import { catalogoService, mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useProcessamentoStore } from '../../stores/processamento';
+import type { ColoracaoEspecial } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -138,11 +139,21 @@ const assumindo = ref(false);
 const ocupado = ref<string | null>(null);
 /** Depois da 1ª tentativa de concluir, os cassetes sem lâmina ficam destacados. */
 const tentouConcluir = ref(false);
+const coloracoesAtivasApi = ref<ColoracaoEspecial[] | null>(null);
 
 const bancada = computed(() => store.bancada);
 const concluido = computed(() => !bancada.value?.ocorrencia && !!bancada.value?.ultimaConclusao);
-const nomes = computed(() => Object.fromEntries((bancada.value?.catalogoColoracoes ?? []).map((item) => [item.codigo, item.nome])));
-const opcoesColoracao = computed(() => (bancada.value?.catalogoColoracoes ?? []).map((item) => ({ valor: item.codigo, rotulo: item.nome })));
+const catalogoAtivo = computed<ColoracaoEspecial[]>(() =>
+  coloracoesAtivasApi.value
+    ? [{ codigo: 'HE', nome: 'H&E' }, ...coloracoesAtivasApi.value]
+    : (bancada.value?.catalogoColoracoes ?? []),
+);
+const nomes = computed<Record<string, string>>(() => ({
+  HE: 'H&E',
+  ...(bancada.value?.nomesColoracoes ?? {}),
+  ...Object.fromEntries(catalogoAtivo.value.map((item) => [item.codigo, item.nome])),
+}));
+const opcoesColoracao = computed(() => catalogoAtivo.value.map((item) => ({ valor: item.codigo, rotulo: item.nome })));
 const ROTULOS_ROTA = { HISTOTECNICO: 'Histotécnico', MANUAL: 'Manual' } as const;
 const rota = computed(() => {
   const valor = bancada.value?.macroscopia?.rotaProcessamento;
@@ -162,13 +173,21 @@ function amostraDe(codigoAmostra: string): string {
   return amostra ? rotuloAmostra(amostra) : '';
 }
 
+async function carregarColoracoesAtivas(): Promise<void> {
+  try {
+    coloracoesAtivasApi.value = await catalogoService.listarColoracoesAtivas();
+  } catch {
+    coloracoesAtivasApi.value = null;
+  }
+}
+
 async function recarregar(): Promise<void> {
   carregando.value = true;
   erroCarga.value = null;
   erroAcao.value = null;
   tentouConcluir.value = false;
   try {
-    await store.abrirBancada(props.numero);
+    await Promise.all([store.abrirBancada(props.numero), carregarColoracoesAtivas()]);
   } catch (erro) {
     erroCarga.value = mensagemDeErro(erro);
   } finally {

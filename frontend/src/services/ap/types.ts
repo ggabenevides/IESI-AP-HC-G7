@@ -6,6 +6,8 @@
  */
 import type {
   AlterarCasseteInput,
+  AnticorpoCatalogoItem,
+  AnticorpoInput,
   AtualizarRodadaIhqInput,
   AuditLog,
   BancadaIhq,
@@ -14,6 +16,8 @@ import type {
   CasoAp,
   CasoElegivelIhq,
   ClivagemMacroscopia,
+  ColoracaoEspecialInput,
+  ColoracaoEspecialItem,
   ConcluirExameIhqInput,
   ConcluirMacroscopiaInput,
   ConcluirRodadaIhqInput,
@@ -21,6 +25,7 @@ import type {
   CriarRodadaIhqInput,
   DevolucaoDetalhada,
   ExameIhq,
+  FiltrosCatalogo,
   FiltrosFilaIhq,
   CorrecaoLaudoInput,
   ItemFilaIhq,
@@ -212,4 +217,17 @@ export interface IhqService {
 /** Painel da Coordenação (somente leitura, sem dados identificáveis do paciente). */
 export interface PainelService {
   obterResumo(): Promise<ResumoPainel>;
+}
+
+/** Gestão de catálogos técnicos vivos: Anticorpos (IHQ) e Colorações Especiais. */
+export interface CatalogoService {
+  listarAnticorpos(filtros?: FiltrosCatalogo): Promise<AnticorpoCatalogoItem[]>;
+  criarAnticorpo(input: AnticorpoInput, usuario: Responsavel): Promise<AnticorpoCatalogoItem>;
+  atualizarAnticorpo(id: number, input: AnticorpoInput, usuario: Responsavel): Promise<AnticorpoCatalogoItem>;
+  alterarSituacaoAnticorpo(id: number, ativo: boolean, usuario: Responsavel): Promise<AnticorpoCatalogoItem>;
+  listarColoracoes(filtros?: FiltrosCatalogo): Promise<ColoracaoEspecialItem[]>;
+  listarColoracoesAtivas(): Promise<ColoracaoEspecialItem[]>;
+  criarColoracao(input: ColoracaoEspecialInput, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
+  atualizarColoracao(id: number, input: ColoracaoEspecialInput, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
+  alterarSituacaoColoracao(id: number, ativo: boolean, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
 }

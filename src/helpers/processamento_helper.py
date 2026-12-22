@@ -21,10 +21,13 @@ def rotulo_lamina(rotulo_cassete: str, sequencia: int) -> str:
     return f"{rotulo_cassete}.{sequencia}"
 
 
-def resumo_laminas(laminas: list[dict[str, Any]]) -> str:
+def resumo_laminas(
+    laminas: list[dict[str, Any]], nomes_coloracoes: dict[str, str] | None = None
+) -> str:
     """`A.1 (H&E), A.2 (Giemsa)` para o registro da etapa."""
+    nomes = nomes_coloracoes if nomes_coloracoes is not None else NOMES_COLORACOES_LAMINA
     return ", ".join(
-        f"{item['rotulo']} ({NOMES_COLORACOES_LAMINA.get(item['coloracao'], item['coloracao'])})" for item in laminas
+        f"{item['rotulo']} ({nomes.get(item['coloracao'], item['coloracao'])})" for item in laminas
     )
 
 
@@ -42,6 +45,7 @@ def registro_etapa_processamento(
     rota: str | None,
     responsavel: dict[str, str],
     registrado_em: str,
+    nomes_coloracoes: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Registro concluído no formato `RegistroEtapa` exibido na aba Processamento do detalhe."""
     campos = [
@@ -50,7 +54,9 @@ def registro_etapa_processamento(
     ]
     for cassete in cassetes:
         do_cassete = [item for item in laminas if item["codigoCassete"] == cassete["codigo"]]
-        campos.append({"rotulo": f"Cassete {cassete['rotulo']}", "valor": resumo_laminas(do_cassete)})
+        campos.append(
+            {"rotulo": f"Cassete {cassete['rotulo']}", "valor": resumo_laminas(do_cassete, nomes_coloracoes)}
+        )
     return {
         "etapa": "PROCESSAMENTO",
         "titulo": "Processamento técnico",
