@@ -8,11 +8,14 @@
     <Alert v-else-if="erroCarga" variant="danger" title="Não foi possível abrir o caso">{{ erroCarga }}</Alert>
 
     <template v-else-if="bancada">
-      <CabecalhoBancada :caso="bancada.caso" />
+      <CabecalhoBancada :caso="bancada.caso">
+        <template #acoes>
+          <Button v-if="bancada.ocorrencia && !concluido" variant="danger-outline" size="sm" @click="ncAberta = true">
+            Rejeitar exame
+          </Button>
+        </template>
+      </CabecalhoBancada>
 
-      <div v-if="bancada.ocorrencia && !concluido" class="flex justify-end">
-        <Button variant="secondary" size="sm" @click="ncAberta = true">Rejeitar exame / Não conformidade</Button>
-      </div>
       <NaoConformidadeBancada :show="ncAberta" etapa="MACROSCOPIA" :numero-interno="bancada.caso.numeroInterno" :laudo-ja-registrado="bancada.laudos.length > 0" :registrar="store.registrarNaoConformidade"
                               @close="ncAberta = false" @registrada="aposNaoConformidade" />
 
@@ -40,16 +43,13 @@
               Corrigir laudo
             </Button>
             <Button v-if="cassetesImprimiveis.length > 0" variant="secondary" @click="abrirEtiquetasCassetes()">
-              Imprimir etiquetas
+              Imprimir etiquetas dos cassetes
             </Button>
             <Button variant="secondary" @click="copiar">Copiar texto</Button>
             <Button variant="secondary" @click="imprimindo = true">Imprimir/PDF</Button>
           </div>
         </div>
         <pre class="mt-3 whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-4 font-sans text-sm">{{ textoLaudoVigente }}</pre>
-        <p class="mt-2 text-xs text-gray-500">
-          O laudo fica registrado e versionado no sistema; não é preciso transcrevê-lo no AGHU.
-        </p>
         <HistoricoLaudoMacroscopico v-if="bancada.laudos.length > 1" class="mt-4" :versoes="bancada.laudos" />
         <CorrecaoLaudoModal v-if="laudoVigente" :show="corrigindo" :numero-interno="bancada.caso.numeroInterno" :vigente="laudoVigente"
                             :corrigir="store.corrigirLaudo" @close="corrigindo = false" @corrigido="aposCorrecao" />
@@ -102,7 +102,7 @@
 
         <Card>
           <h3 class="text-lg font-bold text-gray-800">Descrição macroscópica por amostra *</h3>
-          <p class="text-sm text-gray-500">Confira o número e a descrição do AGHU de cada amostra antes de descrevê-la.</p>
+          <p class="mt-1 text-sm text-gray-500">Confira o número e a descrição do AGHU antes de descrever cada amostra.</p>
           <div v-for="(amostra, indice) in bancada.amostras" :key="amostra.codigoAmostra" class="mt-4 grid gap-3 md:grid-cols-[14rem_1fr]">
             <div class="rounded-md border border-gray-200 bg-gray-50 p-3">
               <p class="text-lg font-bold text-gray-800">Amostra {{ amostra.numeroAmostra }}</p>
@@ -149,13 +149,13 @@
         />
 
         <Card>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="mb-2 flex flex-wrap items-center gap-3">
             <h3 class="text-lg font-bold text-gray-800">Texto do laudo</h3>
             <Button v-if="textoEditado" size="sm" variant="secondary" class="ml-auto" @click="textoEditado = false">
               Restaurar texto gerado
             </Button>
           </div>
-          <p class="text-sm text-gray-500">Gerado a partir das descrições; ajuste-o antes de concluir, se necessário.</p>
+          <p class="text-sm text-gray-500">Gerado automaticamente; ajuste se necessário antes de concluir.</p>
           <label for="macro-laudo" class="sr-only">Texto do laudo</label>
           <textarea id="macro-laudo" :value="textoLaudo" rows="8" class="form-control mt-3 text-sm"
                     @input="editarLaudo(($event.target as HTMLTextAreaElement).value)" />
@@ -368,7 +368,11 @@ function abrirEtiquetasCassetes(codigos?: string[]): void {
   etiquetasAbertas.value = true;
 }
 
-/** Mesmo texto que o backend grava na conclusão, com os cassetes (ou a justificativa) de cada amostra. */
+const pesoNormalizado = computed(() =>
+  typeof form.pesoGramas === 'number' && !Number.isNaN(form.pesoGramas) ? form.pesoGramas : null,
+);
+
+/** Mesmo texto que o backend grava na conclusão, incluindo os dados do material e os cassetes de cada amostra. */
 const textoGerado = computed(() =>
   bancada.value
     ? textoConsolidado(
@@ -378,6 +382,12 @@ const textoGerado = computed(() =>
           texto: form.textos[a.codigoAmostra] ?? '',
           clivagem: resumoClivagemAmostra(cassetesDa(a.codigoAmostra), form.justificativas[a.codigoAmostra], nomesColoracoes.value),
         })),
+        {
+          tipoMaterial: form.tipoMaterial,
+          pesoGramas: pesoNormalizado.value,
+          medidas: form.medidas,
+          sobraEmFixador: form.sobraEmFixador,
+        },
       )
     : '',
 );

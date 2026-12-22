@@ -35,7 +35,7 @@ const ETAPA = 'PROCESSAMENTO';
 const TIPOS_EXAME = new Set(['HP']);
 
 type LaminaMock = LaminaProcessamento & { removidoEm?: string };
-/** Lâminas por número interno, inclusive as removidas (código e sequência nunca reaproveitados). */
+/** Lâminas por número interno, inclusive as removidas (`codigo` nunca reaproveitado; `rotulo` usa o menor índice ativo livre). */
 const laminasPorCaso = new Map<string, LaminaMock[]>();
 /** Rota e observações técnicas salvas na bancada por caso. */
 const dadosBancadaPorCaso = new Map<string, DadosBancadaProcessamento & { ocorrenciaId?: number }>();
@@ -114,9 +114,26 @@ function ocorrenciaEditavel(caso: CasoAp) {
   return ocorrencia;
 }
 
+function proximaSequenciaAtiva(casseteCodigo: string, todas: LaminaMock[]): number {
+  const ocupadas = new Set<number>();
+  for (const item of todas) {
+    if (item.codigoCassete !== casseteCodigo || item.removidoEm) continue;
+    if (typeof item.sequencia === 'number' && item.sequencia > 0) {
+      ocupadas.add(item.sequencia);
+    } else {
+      const partes = item.rotulo.split('.');
+      const num = Number(partes[partes.length - 1]);
+      if (Number.isInteger(num) && num > 0) ocupadas.add(num);
+    }
+  }
+  let sequencia = 1;
+  while (ocupadas.has(sequencia)) sequencia += 1;
+  return sequencia;
+}
+
 function novaLamina(caso: CasoAp, cassete: CasseteMacroscopia, coloracao: string, ocorrenciaId: number, usuario: Responsavel): LaminaMock {
   const todas = laminasPorCaso.get(caso.numeroInterno) ?? [];
-  const sequencia = 1 + todas.filter((item) => item.codigoCassete === cassete.codigo).length;
+  const sequencia = proximaSequenciaAtiva(cassete.codigo, todas);
   const lamina: LaminaMock = {
     codigo: `${caso.numeroInterno}-L${todas.length + 1}`, codigoCassete: cassete.codigo,
     rotulo: `${cassete.rotulo}.${sequencia}`, rotuloCassete: cassete.rotulo, sequencia, coloracao,

@@ -674,8 +674,8 @@ def test_coloracao_customizada_uso_imediato_e_preservacao_historica_macro_e_proc
     registro_macro = next(
         r for r in caso_final["registros"] if r["etapa"] == "MACROSCOPIA"
     )
-    valores_macro = " ".join(campo["valor"] for campo in registro_macro["campos"])
-    assert "Orceína" in valores_macro
+    assert "Orceína" in (registro_macro["texto"] or "")
+    assert not any(campo["rotulo"].startswith("Amostra ") for campo in registro_macro["campos"])
 
     registro_proc = next(
         r for r in caso_final["registros"] if r["etapa"] == "PROCESSAMENTO"

@@ -1,6 +1,9 @@
 <template>
   <Modal :show="show" size="md" :close-on-backdrop="false" @close="fechar">
-    <template #header>Rejeitar exame / Registrar não conformidade · {{ identificadorEfetivo }}</template>
+    <template #header>
+      <span class="block leading-tight">Rejeitar exame</span>
+      <span class="mt-0.5 block text-xs font-normal text-gray-500">Registrar não conformidade</span>
+    </template>
 
     <form id="form-nc-bancada" class="space-y-4" novalidate @submit.prevent="enviar">
       <div>
@@ -9,7 +12,7 @@
           id="nc-bancada-motivo"
           v-model="motivo"
           :opcoes="opcoesMotivoEfetivas"
-          rotulo="Motivo da rejeição ou não conformidade"
+          rotulo="Motivo"
           placeholder="Selecione o motivo"
           :invalid="!!erros.motivo"
         />
@@ -18,7 +21,7 @@
 
       <div>
         <label for="nc-bancada-justificativa" class="form-label">
-          Justificativa{{ motivo === 'OUTROS' ? ' *' : ' (opcional)' }}
+          Justificativa{{ motivo === 'OUTROS' ? ' *' : '' }}
         </label>
         <textarea
           id="nc-bancada-justificativa"
@@ -26,49 +29,47 @@
           rows="3"
           class="form-control"
           maxlength="2000"
-          placeholder="Descreva os detalhes da rejeição ou não conformidade identificada na bancada"
+          placeholder="Detalhes adicionais sobre o motivo"
           :aria-invalid="erros.justificativa ? 'true' : undefined"
         />
         <p v-if="erros.justificativa" class="mt-1 text-sm text-paper-danger-strong">{{ erros.justificativa }}</p>
       </div>
 
-      <!-- Fluxo da Macroscopia: preservado integralmente (regra AGHU de 18/11) -->
+      <!-- Fluxo da Macroscopia -->
       <template v-if="etapaEfetiva === 'MACROSCOPIA'">
-        <p v-if="laudoJaRegistrado" class="text-sm text-gray-600">
-          A macroscopia deste caso já foi concluída antes (revisão da peça), com laudo registrado no sistema. Por isso, a não
-          conformidade só pode cancelar o exame.
-        </p>
-        <fieldset v-else>
-          <legend class="form-label">A macro já salvou algo neste exame no AGHU? *</legend>
-          <div class="flex gap-4">
-            <label class="inline-flex items-center gap-2">
-              <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="false" class="focus-ring" /> Não
-            </label>
-            <label class="inline-flex items-center gap-2">
-              <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="true" class="focus-ring" /> Sim
-            </label>
-          </div>
-          <p v-if="erros.desfecho" class="mt-1 text-sm text-paper-danger-strong">{{ erros.desfecho }}</p>
-        </fieldset>
-        <Alert v-if="salvouAghu !== null" :variant="salvouAghu ? 'warning' : 'info'">
-          <template v-if="salvouAghu">
-            <strong>Cancelar exame (nova solicitação).</strong> Depois de a macro salvar, o AGHU não permite rejeitar/devolver: o caso será
-            cancelado e a Recepção abre uma nova solicitação, com outro número interno.
-          </template>
-          <template v-else>
-            <strong>Rejeitar e retornar à Recepção (mesma solicitação).</strong> A Recepção cancela o recebimento no AGHU e, quando a amostra
-            voltar, regulariza o caso, que retorna à fila da Macroscopia. Como a amostra será nova, os cassetes registrados agora
-            são descartados e a próxima macroscopia começa do zero.
-          </template>
+        <Alert v-if="laudoJaRegistrado" variant="warning">
+          Este caso já possui laudo macroscópico registrado; só é possível cancelar o exame.
         </Alert>
+        <template v-else>
+          <fieldset>
+            <legend class="form-label">A macroscopia já salvou algo neste exame no AGHU? *</legend>
+            <div class="mt-1 flex gap-4">
+              <label class="inline-flex items-center gap-2 text-sm text-gray-800">
+                <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="false" class="focus-ring" /> Não
+              </label>
+              <label class="inline-flex items-center gap-2 text-sm text-gray-800">
+                <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="true" class="focus-ring" /> Sim
+              </label>
+            </div>
+            <p v-if="erros.desfecho" class="mt-1 text-sm text-paper-danger-strong">{{ erros.desfecho }}</p>
+          </fieldset>
+          <Alert v-if="salvouAghu !== null" :variant="salvouAghu ? 'warning' : 'info'">
+            <template v-if="salvouAghu">
+              O exame será cancelado e a Recepção precisará abrir uma nova solicitação.
+            </template>
+            <template v-else>
+              O exame volta para a Recepção na mesma solicitação e os cassetes atuais são descartados.
+            </template>
+          </Alert>
+        </template>
       </template>
 
-      <!-- Fluxo do Processamento Técnico: retorno por erro à Macroscopia ou rejeição na etapa -->
+      <!-- Fluxo do Processamento Técnico -->
       <template v-else-if="etapaEfetiva === 'PROCESSAMENTO'">
         <fieldset>
-          <legend class="form-label">Desfecho *</legend>
+          <legend class="form-label">O que fazer com o exame? *</legend>
           <div class="mt-1 space-y-2">
-            <label class="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-gray-50 p-2.5 text-sm">
+            <label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
               <input
                 v-model="desfechoProcessamento"
                 type="radio"
@@ -77,13 +78,13 @@
                 class="focus-ring mt-0.5"
               />
               <span>
-                <strong class="block text-gray-900">Retorno por erro à Macroscopia</strong>
+                <strong class="block text-gray-900">Devolver à Macroscopia</strong>
                 <span class="text-xs text-gray-600">
-                  Retorna o caso à fila da Macroscopia com selo "Retorno por erro" para ajuste de clivagem ou cassete faltante, preservando o histórico.
+                  Retorna à fila da Macroscopia para corrigir clivagem ou cassete.
                 </span>
               </span>
             </label>
-            <label class="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-gray-50 p-2.5 text-sm">
+            <label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
               <input
                 v-model="desfechoProcessamento"
                 type="radio"
@@ -92,9 +93,9 @@
                 class="focus-ring mt-0.5"
               />
               <span>
-                <strong class="block text-gray-900">Rejeitar exame na etapa</strong>
+                <strong class="block text-gray-900">Rejeitar exame</strong>
                 <span class="text-xs text-gray-600">
-                  Registra a não conformidade e retira o caso da fila ativa do Processamento (cancelamento administrativo formal continua restrito à Coordenação).
+                  Interrompe o processamento e retira o exame da fila.
                 </span>
               </span>
             </label>
@@ -103,11 +104,10 @@
         </fieldset>
       </template>
 
-      <!-- Fluxo da IHQ: rejeita/interrompe apenas IH-XXXX/26 sem tocar no HP -->
+      <!-- Fluxo da IHQ -->
       <template v-else-if="etapaEfetiva === 'IHQ'">
-        <Alert variant="warning" title="Rejeição isolada da IHQ">
-          Esta ação rejeita/interrompe apenas o exame <strong>{{ identificadorEfetivo }}</strong> (encerrando rodadas abertas e a etapa de IHQ).
-          O caso HP de origem <strong>não</strong> é alterado nem cancelado.
+        <Alert variant="warning">
+          Interrompe apenas este exame de IHQ. O exame histopatológico (HP) de origem não é alterado.
         </Alert>
       </template>
 
@@ -115,7 +115,7 @@
     </form>
 
     <template #footer>
-      <Button variant="secondary" :disabled="enviando" @click="fechar">Voltar</Button>
+      <Button variant="secondary" :disabled="enviando" @click="fechar">Cancelar</Button>
       <Button type="submit" form="form-nc-bancada" :variant="varianteBotao" :loading="enviando">
         {{ rotuloBotao }}
       </Button>
@@ -195,18 +195,17 @@ const erro = ref<string | null>(null);
 const erros = reactive<{ motivo?: string; justificativa?: string; desfecho?: string }>({});
 
 const varianteBotao = computed<'danger' | 'primary'>(() => {
-  if (etapaEfetiva.value === 'IHQ') return 'danger';
-  if (etapaEfetiva.value === 'PROCESSAMENTO') {
-    return desfechoProcessamento.value === 'REJEITAR_EXAME' ? 'danger' : 'primary';
+  if (etapaEfetiva.value === 'PROCESSAMENTO' && desfechoProcessamento.value === 'RETORNO_MACROSCOPIA') {
+    return 'primary';
   }
-  return salvouAghu.value ? 'danger' : 'primary';
+  return 'danger';
 });
 
 const rotuloBotao = computed(() => {
   if (etapaEfetiva.value === 'IHQ') return 'Rejeitar IHQ';
   if (etapaEfetiva.value === 'PROCESSAMENTO') {
     return desfechoProcessamento.value === 'RETORNO_MACROSCOPIA'
-      ? 'Retornar à Macroscopia'
+      ? 'Devolver à Macroscopia'
       : 'Rejeitar exame';
   }
   return salvouAghu.value ? 'Cancelar exame' : 'Rejeitar exame';
@@ -237,9 +236,9 @@ async function enviar(): Promise<void> {
       : undefined;
 
   if (etapaEfetiva.value === 'MACROSCOPIA') {
-    erros.desfecho = salvouAghu.value === null ? 'Informe se a macro já salvou no AGHU.' : undefined;
+    erros.desfecho = salvouAghu.value === null ? 'Informe se a macroscopia já salvou no AGHU.' : undefined;
   } else if (etapaEfetiva.value === 'PROCESSAMENTO') {
-    erros.desfecho = desfechoProcessamento.value ? undefined : 'Selecione o desfecho da não conformidade.';
+    erros.desfecho = desfechoProcessamento.value ? undefined : 'Selecione o que fazer com o exame.';
   } else {
     erros.desfecho = undefined;
   }

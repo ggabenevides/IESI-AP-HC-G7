@@ -14,22 +14,74 @@ def rotulo_amostra(amostra: dict[str, Any]) -> str:
     return f"Amostra {amostra['numeroAmostra']}" + (f" ({descricao})" if descricao else "")
 
 
+def _formatar_peso(peso: float | int) -> str:
+    if isinstance(peso, float) and peso.is_integer():
+        return str(int(peso))
+    return str(peso)
+
+
+def _formatar_bloco_material(
+    *,
+    tipo_material: str | None = None,
+    peso_gramas: float | int | None = None,
+    medidas: str | None = None,
+    sobra_em_fixador: bool | None = None,
+) -> str | None:
+    linhas: list[str] = []
+    tipo = (tipo_material or "").strip().rstrip(".")
+    if tipo:
+        linhas.append(f"Material: {tipo}.")
+
+    partes_fisicas: list[str] = []
+    if peso_gramas is not None and not isinstance(peso_gramas, bool):
+        partes_fisicas.append(f"Peso: {_formatar_peso(peso_gramas)} g")
+    med = (medidas or "").strip().rstrip(".")
+    if med:
+        partes_fisicas.append(f"Medidas: {med}")
+    if partes_fisicas:
+        linhas.append(f"{' · '.join(partes_fisicas)}.")
+
+    if sobra_em_fixador is not None:
+        linhas.append(f"Sobra em fixador: {'Sim' if sobra_em_fixador else 'Não'}.")
+    return "\n".join(linhas) if linhas else None
+
+
 def texto_consolidado(
     numero_interno: str,
     descricoes: list[dict[str, Any]],
     nomes_coloracoes: dict[str, str] | None = None,
+    *,
+    tipo_material: str | None = None,
+    peso_gramas: float | int | None = None,
+    medidas: str | None = None,
+    sobra_em_fixador: bool | None = None,
+    material: dict[str, Any] | None = None,
 ) -> str:
-    """Número interno no topo e um parágrafo por amostra (guardado no sistema, decisão D1 de 08/12).
-
-    Com a clivagem registrada, cada parágrafo termina com os cassetes da amostra (ou a justificativa).
-    """
+    """Número interno no topo, resumo objetivo do material preenchido e um parágrafo por amostra."""
+    if material is not None:
+        tipo_material = tipo_material if tipo_material is not None else material.get("tipoMaterial")
+        peso_gramas = peso_gramas if peso_gramas is not None else material.get("pesoGramas")
+        medidas = medidas if medidas is not None else material.get("medidas")
+        sobra_em_fixador = (
+            sobra_em_fixador if sobra_em_fixador is not None else material.get("sobraEmFixador")
+        )
+    bloco_material = _formatar_bloco_material(
+        tipo_material=tipo_material,
+        peso_gramas=peso_gramas,
+        medidas=medidas,
+        sobra_em_fixador=sobra_em_fixador,
+    )
     paragrafos = []
     for item in descricoes:
         paragrafo = f"{rotulo_amostra(item)}: {(item.get('texto') or '').strip()}"
         if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
             paragrafo += f"\n{clivagem}"
         paragrafos.append(paragrafo)
-    return "\n\n".join([numero_interno, *paragrafos])
+    blocos = [numero_interno]
+    if bloco_material:
+        blocos.append(bloco_material)
+    blocos.extend(paragrafos)
+    return "\n\n".join(blocos)
 
 
 def _sim_nao(valor: bool | None) -> str:
@@ -43,30 +95,40 @@ def registro_etapa(
 ) -> dict[str, Any]:
     """Converte um registro concluído no formato `RegistroEtapa` já exibido pelo detalhe do caso.
 
-    `texto_laudo` é a versão mais recente do laudo ligada ao registro (add-macroscopy-report).
+    Quando `texto_efetivo` está preenchido, mantém em `campos` apenas os metadados estruturados,
+    evitando repetir descrições e clivagem por amostra que já constam no laudo macroscópico.
     """
+    texto_efetivo = texto_laudo if texto_laudo is not None else registro.get("descricaoMacroscopica")
     campos = [
         {"rotulo": "Tipo de material", "valor": registro.get("tipoMaterial") or "Não informado"},
-        {"rotulo": "Sobra em fixador", "valor": _sim_nao(registro.get("sobraEmFixador"))},
-        {"rotulo": "Rota de processamento", "valor": ROTULOS_ROTA.get(registro.get("rotaProcessamento") or "", "Não informada")},
     ]
     if registro.get("pesoGramas") is not None:
         campos.append({"rotulo": "Peso", "valor": f"{registro['pesoGramas']:g} g"})
     if registro.get("medidas"):
         campos.append({"rotulo": "Medidas", "valor": registro["medidas"]})
+    campos.extend(
+        [
+            {"rotulo": "Sobra em fixador", "valor": _sim_nao(registro.get("sobraEmFixador"))},
+            {
+                "rotulo": "Rota de processamento",
+                "valor": ROTULOS_ROTA.get(registro.get("rotaProcessamento") or "", "Não informada"),
+            },
+        ]
+    )
     amostras = registro.get("descricoesAmostras", [])
     cassetes = [cassete for item in amostras for cassete in item.get("cassetes") or []]
     if cassetes:
         campos.append({"rotulo": "Clivagem", "valor": totais_clivagem(cassetes)})
-    for item in amostras:
-        campos.append({"rotulo": rotulo_amostra(item), "valor": (item.get("texto") or "").strip()})
-        if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
-            campos.append({"rotulo": f"Clivagem da amostra {item['numeroAmostra']}", "valor": clivagem})
+    if not (texto_efetivo or "").strip():
+        for item in amostras:
+            campos.append({"rotulo": rotulo_amostra(item), "valor": (item.get("texto") or "").strip()})
+            if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
+                campos.append({"rotulo": f"Clivagem da amostra {item['numeroAmostra']}", "valor": clivagem})
     return {
         "etapa": "MACROSCOPIA",
         "titulo": "Descrição macroscópica",
         "campos": campos,
-        "texto": texto_laudo if texto_laudo is not None else registro.get("descricaoMacroscopica"),
+        "texto": texto_efetivo,
         "responsavel": registro.get("responsavel"),
         "registradoEm": registro.get("registradoEm"),
         "registroMacroscopiaId": registro["id"],

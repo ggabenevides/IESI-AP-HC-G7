@@ -300,7 +300,13 @@ class MacroscopiaController(EtapaSetorController):
         responsavel = responsavel_autenticado(usuario)
         nomes_coloracoes = await self._nomes_coloracoes()
         laudo = (entrada.get("textoLaudo") or "").strip() or texto_consolidado(
-            numero, dados["descricoesAmostras"], nomes_coloracoes=nomes_coloracoes
+            numero,
+            dados["descricoesAmostras"],
+            nomes_coloracoes=nomes_coloracoes,
+            tipo_material=dados.get("tipoMaterial"),
+            peso_gramas=dados.get("pesoGramas"),
+            medidas=dados.get("medidas"),
+            sobra_em_fixador=dados.get("sobraEmFixador"),
         )
         if tem_lacuna_pendente(laudo):
             raise HTTPException(status_code=422, detail="Preencha as lacunas da máscara no texto do laudo.")

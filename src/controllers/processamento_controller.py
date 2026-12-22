@@ -179,12 +179,31 @@ class ProcessamentoController(EtapaSetorController):
             raise HTTPException(status_code=409, detail=f"Assuma o caso {numero} na bancada antes de registrar o processamento.")
         return ocorrencia
 
+    @staticmethod
+    def _proxima_sequencia_ativa(cassete_codigo: str, todas: list[dict[str, Any]]) -> int:
+        """Menor inteiro positivo livre entre as lâminas ativas do cassete (sem pular removidas)."""
+        ocupadas: set[int] = set()
+        for item in todas:
+            if item.get("codigoCassete") != cassete_codigo or item.get("removidoEm"):
+                continue
+            seq = item.get("sequencia")
+            if isinstance(seq, int) and seq > 0:
+                ocupadas.add(seq)
+            else:
+                partes = str(item.get("rotulo") or "").rsplit(".", 1)
+                if len(partes) == 2 and partes[1].isdigit():
+                    ocupadas.add(int(partes[1]))
+        sequencia = 1
+        while sequencia in ocupadas:
+            sequencia += 1
+        return sequencia
+
     async def _nova_lamina(
         self, numero: str, cassete: dict[str, Any], coloracao: str, ocorrencia: dict[str, Any],
         responsavel: dict[str, str], agora: str, todas: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """Cria a lâmina sob o cassete; a sequência no cassete nunca é reaproveitada."""
-        sequencia = 1 + sum(1 for item in todas if item["codigoCassete"] == cassete["codigo"])
+        """Cria a lâmina sob o cassete: `codigo` (-L{n}) nunca é reutilizado; `rotulo` usa o menor índice ativo livre."""
+        sequencia = self._proxima_sequencia_ativa(cassete["codigo"], todas)
         criada = await self.laminas.criar_lamina(numero, await self.laminas.proximo_codigo_lamina(numero), cassete["codigo"], {
             "tipoItem": "LAMINA",
             "rotulo": rotulo_lamina(cassete["rotulo"], sequencia),

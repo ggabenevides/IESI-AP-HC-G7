@@ -164,7 +164,7 @@ def test_lamina_avulsa_remocao_logica_e_validacoes(client):
     removida = client.delete(LAMINAS, headers=cabecalho, params={"numero": numero, "codigo": lamina["codigo"]})
     assert removida.status_code == 200 and removida.json()["laminas"] == []
     nova = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "HE"}).json()
-    assert nova["laminas"][0]["rotulo"] == "A.2" and nova["laminas"][0]["codigo"] != lamina["codigo"]
+    assert nova["laminas"][0]["rotulo"] == "A.1" and nova["laminas"][0]["codigo"] != lamina["codigo"]
     caso = client.get(f"/api/ap/casos/{numero}", headers=cabecalho).json()
     assert lamina["codigo"] not in str(caso["materiais"])
 
@@ -172,6 +172,37 @@ def test_lamina_avulsa_remocao_logica_e_validacoes(client):
     assert invalida.status_code == 422
     alheio = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": "HP-9999/26-C1", "coloracao": "HE"})
     assert alheio.status_code == 422
+
+
+def test_numeracao_laminas_nao_pula_removidas_mas_preserva_pk_codigo_unico(client):
+    """Regressão: apagar 6 lâminas e criar uma nova deve gerar rótulo A.1 (ou A.2 se A.1 ativa) com código -L7."""
+    numero = assumido(client)
+    cabecalho = token(client, "processamento")
+    a = next(item for item in bancada(client, numero)["cassetes"] if item["rotulo"] == "A")
+
+    codigos_criados = []
+    for _ in range(6):
+        resp = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "HE"})
+        assert resp.status_code == 200
+        codigos_criados.append(resp.json()["laminas"][-1]["codigo"])
+    assert codigos_criados == [f"{numero}-L{i}" for i in range(1, 7)]
+
+    # Apaga todas as 6 lâminas -> próxima lâmina recebe rótulo A.1 e código -L7 (sem colidir com removidas).
+    for codigo in codigos_criados:
+        assert client.delete(LAMINAS, headers=cabecalho, params={"numero": numero, "codigo": codigo}).status_code == 200
+    setima = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "HE"}).json()["laminas"]
+    assert [(item["codigo"], item["rotulo"]) for item in setima] == [(f"{numero}-L7", "A.1")]
+
+    # Mantendo A.1 (-L7) ativa, cria e apaga A.2 (-L8) -> próxima lâmina recebe A.2 com código -L9.
+    oitava = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "PAS"}).json()["laminas"]
+    codigo_l8 = next(item["codigo"] for item in oitava if item["rotulo"] == "A.2")
+    assert codigo_l8 == f"{numero}-L8"
+    assert client.delete(LAMINAS, headers=cabecalho, params={"numero": numero, "codigo": codigo_l8}).status_code == 200
+    nona = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "GIEMSA"}).json()["laminas"]
+    assert [(item["codigo"], item["rotulo"], item["coloracao"]) for item in nona] == [
+        (f"{numero}-L7", "A.1", "HE"),
+        (f"{numero}-L9", "A.2", "GIEMSA"),
+    ]
 
 
 # --- Conclusão ---------------------------------------------------------------------------

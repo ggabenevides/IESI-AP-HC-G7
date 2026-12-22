@@ -372,7 +372,18 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
     const nomesColoracoes = nomesColoracoesMock();
     const clivagem = (item: DescricaoAmostraMacroscopia) => resumoClivagemAmostra(item.cassetes ?? [], item.justificativaSemCassete, nomesColoracoes);
-    const laudo = input.textoLaudo.trim() || textoConsolidado(caso.numeroInterno, descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })));
+    const laudo =
+      input.textoLaudo.trim() ||
+      textoConsolidado(
+        caso.numeroInterno,
+        descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })),
+        {
+          tipoMaterial: input.tipoMaterial,
+          pesoGramas: input.pesoGramas,
+          medidas: input.medidas,
+          sobraEmFixador: input.sobraEmFixador,
+        },
+      );
     const { registro } = gravar(input, usuario, laudo, descricoes);
     const ocorrencia = ocorrenciaAtiva(caso)!;
     const agora = agoraIso();
@@ -386,14 +397,12 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     caso.registros.push({
       etapa: 'MACROSCOPIA', titulo: 'Descrição macroscópica', texto: laudo, responsavel: usuario, registradoEm: agora,
       campos: [
-        { rotulo: 'Tipo de material', valor: registro.tipoMaterial ?? '' },
+        { rotulo: 'Tipo de material', valor: registro.tipoMaterial ?? 'Não informado' },
+        ...(registro.pesoGramas !== null ? [{ rotulo: 'Peso', valor: `${registro.pesoGramas} g` }] : []),
+        ...(registro.medidas ? [{ rotulo: 'Medidas', valor: registro.medidas }] : []),
         { rotulo: 'Sobra em fixador', valor: registro.sobraEmFixador ? 'Sim' : 'Não' },
-        { rotulo: 'Rota de processamento', valor: registro.rotaProcessamento ? ROTULOS_ROTA[registro.rotaProcessamento] : '' },
+        { rotulo: 'Rota de processamento', valor: registro.rotaProcessamento ? ROTULOS_ROTA[registro.rotaProcessamento] : 'Não informada' },
         ...(cassetes.length ? [{ rotulo: 'Clivagem', valor: totaisClivagem(cassetes) }] : []),
-        ...registro.descricoesAmostras.flatMap((item) => [
-          { rotulo: rotuloAmostra(item), valor: item.texto },
-          ...(clivagem(item) ? [{ rotulo: `Clivagem da amostra ${item.numeroAmostra}`, valor: clivagem(item)! }] : []),
-        ]),
       ],
     });
     registrarHistorico(caso, usuario, 'Macroscopia', 'MACROSCOPIA_CONCLUIDA', 'Macroscopia concluída',

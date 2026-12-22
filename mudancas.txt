@@ -1,0 +1,2550 @@
+﻿ M frontend/src/components/Button.vue
+ M frontend/src/components/ap/bancada/CabecalhoBancada.vue
+ M frontend/src/components/ap/bancada/NaoConformidadeBancada.vue
+ M frontend/src/components/ap/caso/RegistrosEtapa.vue
+ M frontend/src/components/ap/macroscopia/CasseteLinha.vue
+ M frontend/src/components/ap/macroscopia/ClivagemMacroscopia.vue
+ M frontend/src/helpers/laudoMacroscopia.ts
+ M frontend/src/services/ap/mock/macroscopiaServiceMock.ts
+ M frontend/src/services/ap/mock/processamentoServiceMock.ts
+ M frontend/src/views/ap/IhqCaso.vue
+ M frontend/src/views/ap/MacroscopiaCaso.vue
+ M frontend/src/views/ap/ProcessamentoCaso.vue
+ M src/controllers/macroscopia_controller.py
+ M src/controllers/processamento_controller.py
+ M src/helpers/laudo_macroscopia_helper.py
+ M tests/test_catalogos_tecnicos.py
+ M tests/test_fluxo_feliz_macroscopia.py
+ M tests/test_macroscopia_api.py
+ M tests/test_processamento_api.py
+?? mudancas.txt
+
+===== GIT DIFF HEAD =====
+diff --git a/frontend/src/components/Button.vue b/frontend/src/components/Button.vue
+index 7088662..edbc506 100644
+--- a/frontend/src/components/Button.vue
++++ b/frontend/src/components/Button.vue
+@@ -36,6 +36,7 @@ export type ButtonVariant =
+   | 'success'
+   | 'warning'
+   | 'danger'
++  | 'danger-outline'
+   | 'default'
+   | 'outline';
+ 
+@@ -96,6 +97,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
+     'bg-paper-warning text-white enabled:hover:bg-paper-warning-hover enabled:active:bg-paper-warning-strong',
+   danger:
+     'bg-paper-danger text-white enabled:hover:bg-paper-danger-hover enabled:active:bg-paper-danger-strong',
++  'danger-outline':
++    'border border-paper-danger/50 bg-white text-paper-danger-strong ' +
++    'enabled:hover:bg-paper-danger-soft enabled:active:bg-paper-danger enabled:active:text-white',
+   default:
+     'bg-paper-default text-white enabled:hover:bg-paper-default-hover enabled:active:brightness-75',
+   outline:
+@@ -105,7 +109,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
+ 
+ const variantClass = computed(() => {
+   if (isDisabled.value) {
+-    return props.variant === 'outline'
++    return props.variant === 'outline' || props.variant === 'danger-outline'
+       ? 'bg-transparent border border-gray-300 text-gray-400'
+       : 'bg-paper-disabled text-gray-500';
+   }
+diff --git a/frontend/src/components/ap/bancada/CabecalhoBancada.vue b/frontend/src/components/ap/bancada/CabecalhoBancada.vue
+index 6ffe75c..3aef017 100644
+--- a/frontend/src/components/ap/bancada/CabecalhoBancada.vue
++++ b/frontend/src/components/ap/bancada/CabecalhoBancada.vue
+@@ -4,9 +4,12 @@
+       <h2 class="text-2xl font-bold text-gray-800">{{ caso.numeroInterno }}</h2>
+       <Badge v-if="caso.urgente" variant="danger">URGENTE</Badge>
+       <Badge :variant="STATUS_CASO[caso.status]?.variante ?? 'info'">{{ STATUS_CASO[caso.status]?.rotulo ?? caso.status }}</Badge>
+-      <router-link :to="rotaDoCaso(caso.numeroInterno)" class="ml-auto text-sm font-bold text-paper-primary-strong hover:underline">
+-        Ver detalhe do caso
+-      </router-link>
++      <div class="ml-auto flex flex-wrap items-center gap-3">
++        <router-link :to="rotaDoCaso(caso.numeroInterno)" class="text-sm font-bold text-paper-primary-strong hover:underline">
++          Ver detalhe do caso
++        </router-link>
++        <slot name="acoes" />
++      </div>
+     </div>
+     <dl class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+       <div><dt class="form-label">Paciente</dt><dd class="font-bold">{{ caso.solicitacao.nomePaciente }}</dd></div>
+@@ -17,6 +20,9 @@
+     <p v-if="caso.solicitacao.informacoesClinicas" class="mt-3 rounded-md border border-paper-info/40 bg-paper-info-soft p-3 text-sm">
+       <strong>Informa├º├Áes cl├¡nicas (AGHU):</strong> {{ caso.solicitacao.informacoesClinicas }}
+     </p>
++    <div v-if="$slots.rodape" class="mt-3 border-t border-gray-200 pt-3">
++      <slot name="rodape" />
++    </div>
+   </Card>
+ </template>
+ 
+diff --git a/frontend/src/components/ap/bancada/NaoConformidadeBancada.vue b/frontend/src/components/ap/bancada/NaoConformidadeBancada.vue
+index 6406d0c..e5eb22e 100644
+--- a/frontend/src/components/ap/bancada/NaoConformidadeBancada.vue
++++ b/frontend/src/components/ap/bancada/NaoConformidadeBancada.vue
+@@ -1,6 +1,9 @@
+ <template>
+   <Modal :show="show" size="md" :close-on-backdrop="false" @close="fechar">
+-    <template #header>Rejeitar exame / Registrar n├úo conformidade ┬À {{ identificadorEfetivo }}</template>
++    <template #header>
++      <span class="block leading-tight">Rejeitar exame</span>
++      <span class="mt-0.5 block text-xs font-normal text-gray-500">Registrar n├úo conformidade</span>
++    </template>
+ 
+     <form id="form-nc-bancada" class="space-y-4" novalidate @submit.prevent="enviar">
+       <div>
+@@ -9,7 +12,7 @@
+           id="nc-bancada-motivo"
+           v-model="motivo"
+           :opcoes="opcoesMotivoEfetivas"
+-          rotulo="Motivo da rejei├º├úo ou n├úo conformidade"
++          rotulo="Motivo"
+           placeholder="Selecione o motivo"
+           :invalid="!!erros.motivo"
+         />
+@@ -18,7 +21,7 @@
+ 
+       <div>
+         <label for="nc-bancada-justificativa" class="form-label">
+-          Justificativa{{ motivo === 'OUTROS' ? ' *' : ' (opcional)' }}
++          Justificativa{{ motivo === 'OUTROS' ? ' *' : '' }}
+         </label>
+         <textarea
+           id="nc-bancada-justificativa"
+@@ -26,49 +29,47 @@
+           rows="3"
+           class="form-control"
+           maxlength="2000"
+-          placeholder="Descreva os detalhes da rejei├º├úo ou n├úo conformidade identificada na bancada"
++          placeholder="Detalhes adicionais sobre o motivo"
+           :aria-invalid="erros.justificativa ? 'true' : undefined"
+         />
+         <p v-if="erros.justificativa" class="mt-1 text-sm text-paper-danger-strong">{{ erros.justificativa }}</p>
+       </div>
+ 
+-      <!-- Fluxo da Macroscopia: preservado integralmente (regra AGHU de 18/11) -->
++      <!-- Fluxo da Macroscopia -->
+       <template v-if="etapaEfetiva === 'MACROSCOPIA'">
+-        <p v-if="laudoJaRegistrado" class="text-sm text-gray-600">
+-          A macroscopia deste caso j├í foi conclu├¡da antes (revis├úo da pe├ºa), com laudo registrado no sistema. Por isso, a n├úo
+-          conformidade s├│ pode cancelar o exame.
+-        </p>
+-        <fieldset v-else>
+-          <legend class="form-label">A macro j├í salvou algo neste exame no AGHU? *</legend>
+-          <div class="flex gap-4">
+-            <label class="inline-flex items-center gap-2">
+-              <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="false" class="focus-ring" /> N├úo
+-            </label>
+-            <label class="inline-flex items-center gap-2">
+-              <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="true" class="focus-ring" /> Sim
+-            </label>
+-          </div>
+-          <p v-if="erros.desfecho" class="mt-1 text-sm text-paper-danger-strong">{{ erros.desfecho }}</p>
+-        </fieldset>
+-        <Alert v-if="salvouAghu !== null" :variant="salvouAghu ? 'warning' : 'info'">
+-          <template v-if="salvouAghu">
+-            <strong>Cancelar exame (nova solicita├º├úo).</strong> Depois de a macro salvar, o AGHU n├úo permite rejeitar/devolver: o caso ser├í
+-            cancelado e a Recep├º├úo abre uma nova solicita├º├úo, com outro n├║mero interno.
+-          </template>
+-          <template v-else>
+-            <strong>Rejeitar e retornar ├á Recep├º├úo (mesma solicita├º├úo).</strong> A Recep├º├úo cancela o recebimento no AGHU e, quando a amostra
+-            voltar, regulariza o caso, que retorna ├á fila da Macroscopia. Como a amostra ser├í nova, os cassetes registrados agora
+-            s├úo descartados e a pr├│xima macroscopia come├ºa do zero.
+-          </template>
++        <Alert v-if="laudoJaRegistrado" variant="warning">
++          Este caso j├í possui laudo macrosc├│pico registrado; s├│ ├® poss├¡vel cancelar o exame.
+         </Alert>
++        <template v-else>
++          <fieldset>
++            <legend class="form-label">A macroscopia j├í salvou algo neste exame no AGHU? *</legend>
++            <div class="mt-1 flex gap-4">
++              <label class="inline-flex items-center gap-2 text-sm text-gray-800">
++                <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="false" class="focus-ring" /> N├úo
++              </label>
++              <label class="inline-flex items-center gap-2 text-sm text-gray-800">
++                <input v-model="salvouAghu" type="radio" name="nc-bancada-aghu" :value="true" class="focus-ring" /> Sim
++              </label>
++            </div>
++            <p v-if="erros.desfecho" class="mt-1 text-sm text-paper-danger-strong">{{ erros.desfecho }}</p>
++          </fieldset>
++          <Alert v-if="salvouAghu !== null" :variant="salvouAghu ? 'warning' : 'info'">
++            <template v-if="salvouAghu">
++              O exame ser├í cancelado e a Recep├º├úo precisar├í abrir uma nova solicita├º├úo.
++            </template>
++            <template v-else>
++              O exame volta para a Recep├º├úo na mesma solicita├º├úo e os cassetes atuais s├úo descartados.
++            </template>
++          </Alert>
++        </template>
+       </template>
+ 
+-      <!-- Fluxo do Processamento T├®cnico: retorno por erro ├á Macroscopia ou rejei├º├úo na etapa -->
++      <!-- Fluxo do Processamento T├®cnico -->
+       <template v-else-if="etapaEfetiva === 'PROCESSAMENTO'">
+         <fieldset>
+-          <legend class="form-label">Desfecho *</legend>
++          <legend class="form-label">O que fazer com o exame? *</legend>
+           <div class="mt-1 space-y-2">
+-            <label class="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-gray-50 p-2.5 text-sm">
++            <label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
+               <input
+                 v-model="desfechoProcessamento"
+                 type="radio"
+@@ -77,13 +78,13 @@
+                 class="focus-ring mt-0.5"
+               />
+               <span>
+-                <strong class="block text-gray-900">Retorno por erro ├á Macroscopia</strong>
++                <strong class="block text-gray-900">Devolver ├á Macroscopia</strong>
+                 <span class="text-xs text-gray-600">
+-                  Retorna o caso ├á fila da Macroscopia com selo "Retorno por erro" para ajuste de clivagem ou cassete faltante, preservando o hist├│rico.
++                  Retorna ├á fila da Macroscopia para corrigir clivagem ou cassete.
+                 </span>
+               </span>
+             </label>
+-            <label class="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 bg-gray-50 p-2.5 text-sm">
++            <label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
+               <input
+                 v-model="desfechoProcessamento"
+                 type="radio"
+@@ -92,9 +93,9 @@
+                 class="focus-ring mt-0.5"
+               />
+               <span>
+-                <strong class="block text-gray-900">Rejeitar exame na etapa</strong>
++                <strong class="block text-gray-900">Rejeitar exame</strong>
+                 <span class="text-xs text-gray-600">
+-                  Registra a n├úo conformidade e retira o caso da fila ativa do Processamento (cancelamento administrativo formal continua restrito ├á Coordena├º├úo).
++                  Interrompe o processamento e retira o exame da fila.
+                 </span>
+               </span>
+             </label>
+@@ -103,11 +104,10 @@
+         </fieldset>
+       </template>
+ 
+-      <!-- Fluxo da IHQ: rejeita/interrompe apenas IH-XXXX/26 sem tocar no HP -->
++      <!-- Fluxo da IHQ -->
+       <template v-else-if="etapaEfetiva === 'IHQ'">
+-        <Alert variant="warning" title="Rejei├º├úo isolada da IHQ">
+-          Esta a├º├úo rejeita/interrompe apenas o exame <strong>{{ identificadorEfetivo }}</strong> (encerrando rodadas abertas e a etapa de IHQ).
+-          O caso HP de origem <strong>n├úo</strong> ├® alterado nem cancelado.
++        <Alert variant="warning">
++          Interrompe apenas este exame de IHQ. O exame histopatol├│gico (HP) de origem n├úo ├® alterado.
+         </Alert>
+       </template>
+ 
+@@ -115,7 +115,7 @@
+     </form>
+ 
+     <template #footer>
+-      <Button variant="secondary" :disabled="enviando" @click="fechar">Voltar</Button>
++      <Button variant="secondary" :disabled="enviando" @click="fechar">Cancelar</Button>
+       <Button type="submit" form="form-nc-bancada" :variant="varianteBotao" :loading="enviando">
+         {{ rotuloBotao }}
+       </Button>
+@@ -195,18 +195,17 @@ const erro = ref<string | null>(null);
+ const erros = reactive<{ motivo?: string; justificativa?: string; desfecho?: string }>({});
+ 
+ const varianteBotao = computed<'danger' | 'primary'>(() => {
+-  if (etapaEfetiva.value === 'IHQ') return 'danger';
+-  if (etapaEfetiva.value === 'PROCESSAMENTO') {
+-    return desfechoProcessamento.value === 'REJEITAR_EXAME' ? 'danger' : 'primary';
++  if (etapaEfetiva.value === 'PROCESSAMENTO' && desfechoProcessamento.value === 'RETORNO_MACROSCOPIA') {
++    return 'primary';
+   }
+-  return salvouAghu.value ? 'danger' : 'primary';
++  return 'danger';
+ });
+ 
+ const rotuloBotao = computed(() => {
+   if (etapaEfetiva.value === 'IHQ') return 'Rejeitar IHQ';
+   if (etapaEfetiva.value === 'PROCESSAMENTO') {
+     return desfechoProcessamento.value === 'RETORNO_MACROSCOPIA'
+-      ? 'Retornar ├á Macroscopia'
++      ? 'Devolver ├á Macroscopia'
+       : 'Rejeitar exame';
+   }
+   return salvouAghu.value ? 'Cancelar exame' : 'Rejeitar exame';
+@@ -237,9 +236,9 @@ async function enviar(): Promise<void> {
+       : undefined;
+ 
+   if (etapaEfetiva.value === 'MACROSCOPIA') {
+-    erros.desfecho = salvouAghu.value === null ? 'Informe se a macro j├í salvou no AGHU.' : undefined;
++    erros.desfecho = salvouAghu.value === null ? 'Informe se a macroscopia j├í salvou no AGHU.' : undefined;
+   } else if (etapaEfetiva.value === 'PROCESSAMENTO') {
+-    erros.desfecho = desfechoProcessamento.value ? undefined : 'Selecione o desfecho da n├úo conformidade.';
++    erros.desfecho = desfechoProcessamento.value ? undefined : 'Selecione o que fazer com o exame.';
+   } else {
+     erros.desfecho = undefined;
+   }
+diff --git a/frontend/src/components/ap/caso/RegistrosEtapa.vue b/frontend/src/components/ap/caso/RegistrosEtapa.vue
+index 5df1968..d2b9bcb 100644
+--- a/frontend/src/components/ap/caso/RegistrosEtapa.vue
++++ b/frontend/src/components/ap/caso/RegistrosEtapa.vue
+@@ -1,8 +1,5 @@
+ <template>
+   <div>
+-    <p class="mb-3 inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-600">
+-      <LockClosedIcon class="h-3.5 w-3.5" aria-hidden="true" /> Somente leitura neste fluxo
+-    </p>
+     <p v-if="registros.length === 0" class="rounded-md border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">
+       {{ vazio }}
+     </p>
+@@ -18,17 +15,21 @@
+             <dd class="text-sm text-gray-800">{{ campo.valor }}</dd>
+           </div>
+         </dl>
+-        <p v-if="registro.texto" class="mt-3 whitespace-pre-line rounded-md bg-gray-50 p-3 text-sm text-gray-800">{{ registro.texto }}</p>
++        <div v-if="registro.texto" class="mt-3">
++          <p class="mb-1 text-xs font-bold uppercase text-gray-500">
++            {{ registro.etapa === 'MACROSCOPIA' ? 'Laudo macrosc├│pico' : 'Texto registrado' }}
++          </p>
++          <p class="whitespace-pre-line rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-800">{{ registro.texto }}</p>
++        </div>
+       </article>
+     </div>
+   </div>
+ </template>
+ 
+ <script setup lang="ts">
+-import { LockClosedIcon } from '@heroicons/vue/24/outline';
+ import { formatarDataHora } from '../../../helpers/formato';
+ import type { RegistroEtapa } from '../../../types/ap';
+ 
+-/** Registros de etapas posteriores ├á recep├º├úo (dados mockados, somente leitura). */
++/** Registros de etapas posteriores ├á recep├º├úo. */
+ defineProps<{ registros: RegistroEtapa[]; vazio: string }>();
+ </script>
+diff --git a/frontend/src/components/ap/macroscopia/CasseteLinha.vue b/frontend/src/components/ap/macroscopia/CasseteLinha.vue
+index 05690bf..d4f08da 100644
+--- a/frontend/src/components/ap/macroscopia/CasseteLinha.vue
++++ b/frontend/src/components/ap/macroscopia/CasseteLinha.vue
+@@ -41,7 +41,7 @@
+       </div>
+       <div class="flex flex-wrap items-center gap-2">
+         <!-- R├│tulo em linha pr├│pria: os selos e o seletor quebram juntos em telas estreitas. -->
+-        <p class="w-full text-xs text-gray-500"><span class="font-bold uppercase">Colora├º├Áes especiais</span> (H&amp;E sempre feita)</p>
++        <p class="w-full text-xs text-gray-500"><span class="font-bold uppercase">Colora├º├Áes especiais</span> ┬À H&amp;E inclusa</p>
+         <span
+           v-for="codigo in local.coloracoesEspeciais"
+           :key="codigo"
+diff --git a/frontend/src/components/ap/macroscopia/ClivagemMacroscopia.vue b/frontend/src/components/ap/macroscopia/ClivagemMacroscopia.vue
+index 8442db2..220a37d 100644
+--- a/frontend/src/components/ap/macroscopia/ClivagemMacroscopia.vue
++++ b/frontend/src/components/ap/macroscopia/ClivagemMacroscopia.vue
+@@ -1,29 +1,23 @@
+ <template>
+   <Card>
+-    <div class="flex flex-wrap items-center gap-3">
++    <div class="mb-2 flex flex-wrap items-center gap-3">
+       <!-- Totais na linha de base do t├¡tulo, ├á direita dele (mesmo padr├úo da bancada do Processamento). -->
+       <div class="flex flex-wrap items-baseline gap-x-3">
+         <h3 class="text-lg font-bold text-gray-800">Clivagem em cassetes *</h3>
+         <span class="text-sm text-gray-500" aria-live="polite">{{ cassetes.length ? totaisDaBancada : 'Nenhum cassete registrado' }}</span>
+       </div>
+-      <!-- -my-0.5: o bot├úo (32 px) n├úo aumenta a linha do t├¡tulo (28 px), e a orienta├º├úo fica ├á mesma dist├óncia dos outros cart├Áes. -->
+-      <div class="-my-0.5 ml-auto flex flex-wrap items-center gap-2">
++      <div v-if="cassetesComCodigo.length > 0" class="ml-auto flex flex-wrap items-center gap-2">
+         <Button
+-          v-if="cassetesComCodigo.length > 0"
+           size="sm"
+           variant="secondary"
+           @click="emit('imprimir-todos')"
+         >
+-          <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir etiquetas
+-        </Button>
+-        <Button v-if="editavel" size="sm" variant="secondary" :loading="ocupado === 'atalho'" @click="umPorAmostra">
+-          Um cassete por amostra
++          <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir tudo
+         </Button>
+       </div>
+     </div>
+     <p class="text-sm text-gray-500">
+-      As letras dos cassetes seguem a sequ├¬ncia do caso inteiro, entre todas as amostras. Para subdividir um cassete, renomeie-o
+-      acrescentando um n├║mero ├á letra e registre os demais cassetes da subdivis├úo com a mesma letra.
++      A numera├º├úo segue a sequ├¬ncia do caso. Para subdividir, use letra + n├║mero (ex.: A1, A2).
+     </p>
+ 
+     <section v-for="(amostra, indice) in amostras" :key="amostra.codigoAmostra" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
+@@ -148,13 +142,6 @@ function adicionar(amostra: AmostraMacroscopia): void {
+   ).catch(() => undefined);
+ }
+ 
+-function umPorAmostra(): void {
+-  executar('atalho', async () => {
+-    const { criados } = await store.umCassetePorAmostra(props.numeroInterno);
+-    if (!criados) toast.info('Todas as amostras j├í t├¬m cassete.');
+-  }).catch(() => undefined);
+-}
+-
+ function remover(cassete: CasseteMacroscopia): void {
+   executar(cassete.codigo, () => store.removerCassete(props.numeroInterno, cassete.codigo)).catch(() => undefined);
+ }
+diff --git a/frontend/src/helpers/laudoMacroscopia.ts b/frontend/src/helpers/laudoMacroscopia.ts
+index 6d92384..93f7865 100644
+--- a/frontend/src/helpers/laudoMacroscopia.ts
++++ b/frontend/src/helpers/laudoMacroscopia.ts
+@@ -49,14 +49,43 @@ export function totaisClivagem(cassetes: Pick<CasseteResumo, 'quantidadeFragment
+   return `${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''} ┬À ${fragmentos}`;
+ }
+ 
+-/** N├║mero interno no topo e um par├ígrafo por amostra (laudo guardado no sistema, decis├úo D1 de 08/12), com a clivagem ao fim. */
++export interface MaterialLaudoMacroscopia {
++  tipoMaterial?: string | null;
++  pesoGramas?: number | null;
++  medidas?: string | null;
++  sobraEmFixador?: boolean | null;
++}
++
++function formatarBlocoMaterial(material?: MaterialLaudoMacroscopia): string | null {
++  if (!material) return null;
++  const linhas: string[] = [];
++  const tipo = (material.tipoMaterial ?? '').trim().replace(/\.+$/, '');
++  if (tipo) linhas.push(`Material: ${tipo}.`);
++
++  const partesFisicas: string[] = [];
++  if (typeof material.pesoGramas === 'number' && !Number.isNaN(material.pesoGramas)) {
++    partesFisicas.push(`Peso: ${material.pesoGramas} g`);
++  }
++  const medidas = (material.medidas ?? '').trim().replace(/\.+$/, '');
++  if (medidas) partesFisicas.push(`Medidas: ${medidas}`);
++  if (partesFisicas.length) linhas.push(`${partesFisicas.join(' ┬À ')}.`);
++
++  if (material.sobraEmFixador !== null && material.sobraEmFixador !== undefined) {
++    linhas.push(`Sobra em fixador: ${material.sobraEmFixador ? 'Sim' : 'N├úo'}.`);
++  }
++  return linhas.length ? linhas.join('\n') : null;
++}
++
++/** N├║mero interno no topo, bloco opcional de dados do material e um par├ígrafo por amostra com a clivagem ao fim. */
+ export function textoConsolidado(
+   numeroInterno: string,
+   descricoes: (AmostraMacroscopia & { texto: string; clivagem?: string | null })[],
++  material?: MaterialLaudoMacroscopia,
+ ): string {
++  const blocoMaterial = formatarBlocoMaterial(material);
+   const paragrafos = descricoes.map((item) => {
+     const paragrafo = `${rotuloAmostra(item)}: ${item.texto.trim()}`;
+     return item.clivagem ? `${paragrafo}\n${item.clivagem}` : paragrafo;
+   });
+-  return [numeroInterno, ...paragrafos].join('\n\n');
++  return [numeroInterno, ...(blocoMaterial ? [blocoMaterial] : []), ...paragrafos].join('\n\n');
+ }
+diff --git a/frontend/src/services/ap/mock/macroscopiaServiceMock.ts b/frontend/src/services/ap/mock/macroscopiaServiceMock.ts
+index 078ca01..a1682dc 100644
+--- a/frontend/src/services/ap/mock/macroscopiaServiceMock.ts
++++ b/frontend/src/services/ap/mock/macroscopiaServiceMock.ts
+@@ -372,7 +372,18 @@ export const macroscopiaServiceMock: MacroscopiaService = {
+     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
+     const nomesColoracoes = nomesColoracoesMock();
+     const clivagem = (item: DescricaoAmostraMacroscopia) => resumoClivagemAmostra(item.cassetes ?? [], item.justificativaSemCassete, nomesColoracoes);
+-    const laudo = input.textoLaudo.trim() || textoConsolidado(caso.numeroInterno, descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })));
++    const laudo =
++      input.textoLaudo.trim() ||
++      textoConsolidado(
++        caso.numeroInterno,
++        descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })),
++        {
++          tipoMaterial: input.tipoMaterial,
++          pesoGramas: input.pesoGramas,
++          medidas: input.medidas,
++          sobraEmFixador: input.sobraEmFixador,
++        },
++      );
+     const { registro } = gravar(input, usuario, laudo, descricoes);
+     const ocorrencia = ocorrenciaAtiva(caso)!;
+     const agora = agoraIso();
+@@ -386,14 +397,12 @@ export const macroscopiaServiceMock: MacroscopiaService = {
+     caso.registros.push({
+       etapa: 'MACROSCOPIA', titulo: 'Descri├º├úo macrosc├│pica', texto: laudo, responsavel: usuario, registradoEm: agora,
+       campos: [
+-        { rotulo: 'Tipo de material', valor: registro.tipoMaterial ?? '' },
++        { rotulo: 'Tipo de material', valor: registro.tipoMaterial ?? 'N├úo informado' },
++        ...(registro.pesoGramas !== null ? [{ rotulo: 'Peso', valor: `${registro.pesoGramas} g` }] : []),
++        ...(registro.medidas ? [{ rotulo: 'Medidas', valor: registro.medidas }] : []),
+         { rotulo: 'Sobra em fixador', valor: registro.sobraEmFixador ? 'Sim' : 'N├úo' },
+-        { rotulo: 'Rota de processamento', valor: registro.rotaProcessamento ? ROTULOS_ROTA[registro.rotaProcessamento] : '' },
++        { rotulo: 'Rota de processamento', valor: registro.rotaProcessamento ? ROTULOS_ROTA[registro.rotaProcessamento] : 'N├úo informada' },
+         ...(cassetes.length ? [{ rotulo: 'Clivagem', valor: totaisClivagem(cassetes) }] : []),
+-        ...registro.descricoesAmostras.flatMap((item) => [
+-          { rotulo: rotuloAmostra(item), valor: item.texto },
+-          ...(clivagem(item) ? [{ rotulo: `Clivagem da amostra ${item.numeroAmostra}`, valor: clivagem(item)! }] : []),
+-        ]),
+       ],
+     });
+     registrarHistorico(caso, usuario, 'Macroscopia', 'MACROSCOPIA_CONCLUIDA', 'Macroscopia conclu├¡da',
+diff --git a/frontend/src/services/ap/mock/processamentoServiceMock.ts b/frontend/src/services/ap/mock/processamentoServiceMock.ts
+index 43c18f8..2e86e7d 100644
+--- a/frontend/src/services/ap/mock/processamentoServiceMock.ts
++++ b/frontend/src/services/ap/mock/processamentoServiceMock.ts
+@@ -35,7 +35,7 @@ const ETAPA = 'PROCESSAMENTO';
+ const TIPOS_EXAME = new Set(['HP']);
+ 
+ type LaminaMock = LaminaProcessamento & { removidoEm?: string };
+-/** L├óminas por n├║mero interno, inclusive as removidas (c├│digo e sequ├¬ncia nunca reaproveitados). */
++/** L├óminas por n├║mero interno, inclusive as removidas (`codigo` nunca reaproveitado; `rotulo` usa o menor ├¡ndice ativo livre). */
+ const laminasPorCaso = new Map<string, LaminaMock[]>();
+ /** Rota e observa├º├Áes t├®cnicas salvas na bancada por caso. */
+ const dadosBancadaPorCaso = new Map<string, DadosBancadaProcessamento & { ocorrenciaId?: number }>();
+@@ -114,9 +114,26 @@ function ocorrenciaEditavel(caso: CasoAp) {
+   return ocorrencia;
+ }
+ 
++function proximaSequenciaAtiva(casseteCodigo: string, todas: LaminaMock[]): number {
++  const ocupadas = new Set<number>();
++  for (const item of todas) {
++    if (item.codigoCassete !== casseteCodigo || item.removidoEm) continue;
++    if (typeof item.sequencia === 'number' && item.sequencia > 0) {
++      ocupadas.add(item.sequencia);
++    } else {
++      const partes = item.rotulo.split('.');
++      const num = Number(partes[partes.length - 1]);
++      if (Number.isInteger(num) && num > 0) ocupadas.add(num);
++    }
++  }
++  let sequencia = 1;
++  while (ocupadas.has(sequencia)) sequencia += 1;
++  return sequencia;
++}
++
+ function novaLamina(caso: CasoAp, cassete: CasseteMacroscopia, coloracao: string, ocorrenciaId: number, usuario: Responsavel): LaminaMock {
+   const todas = laminasPorCaso.get(caso.numeroInterno) ?? [];
+-  const sequencia = 1 + todas.filter((item) => item.codigoCassete === cassete.codigo).length;
++  const sequencia = proximaSequenciaAtiva(cassete.codigo, todas);
+   const lamina: LaminaMock = {
+     codigo: `${caso.numeroInterno}-L${todas.length + 1}`, codigoCassete: cassete.codigo,
+     rotulo: `${cassete.rotulo}.${sequencia}`, rotuloCassete: cassete.rotulo, sequencia, coloracao,
+diff --git a/frontend/src/views/ap/IhqCaso.vue b/frontend/src/views/ap/IhqCaso.vue
+index 4a3d210..c5e77d0 100644
+--- a/frontend/src/views/ap/IhqCaso.vue
++++ b/frontend/src/views/ap/IhqCaso.vue
+@@ -13,14 +13,45 @@
+     </Alert>
+ 
+     <template v-else-if="bancada">
+-      <CabecalhoBancada :caso="bancada.caso" />
++      <CabecalhoBancada :caso="bancada.caso">
++        <template #acoes>
++          <Button
++            v-if="podeRejeitar"
++            variant="danger-outline"
++            size="sm"
++            @click="ncAberta = true"
++          >
++            Rejeitar exame
++          </Button>
++        </template>
++        <template #rodape>
++          <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
++            <div class="flex items-center gap-2">
++              <span class="text-base font-extrabold text-gray-900 tabular-nums">
++                {{ bancada.exame.codigoInternoIhq }}
++              </span>
++              <Badge :variant="STATUS_EXAME_IHQ[bancada.exame.status].variante" size="sm">
++                {{ STATUS_EXAME_IHQ[bancada.exame.status].rotulo }}
++              </Badge>
++            </div>
++            <span class="text-gray-600">
++              AGHU IHQ {{ bancada.exame.solicitacaoAghuCodigo }} ┬À Recebida em {{ formatarDataHora(bancada.exame.recebidaEm) }}
++            </span>
++            <span class="inline-flex items-center gap-1.5 text-gray-700">
++              <span class="text-gray-500">Blocos dispon├¡veis:</span>
++              <strong v-if="bancada.blocosDisponiveis.length">
++                {{ bancada.blocosDisponiveis.length }}
++                {{ bancada.blocosDisponiveis.length === 1 ? 'bloco' : 'blocos' }}
++              </strong>
++              <Badge v-else variant="warning" size="sm">Aguardando blocos do HP</Badge>
++            </span>
++            <span v-if="bancada.exame.concluidaTecnicamenteEm" class="text-gray-600">
++              Conclu├¡da em {{ formatarDataHora(bancada.exame.concluidaTecnicamenteEm) }}
++            </span>
++          </div>
++        </template>
++      </CabecalhoBancada>
+ 
+-      <div
+-        v-if="!['CANCELADA', 'RETORNADA_MICROSCOPIA', 'RESULTADO_REGISTRADO'].includes(bancada.exame.status) && authStore.hasPermission('ihq:registrar')"
+-        class="flex justify-end"
+-      >
+-        <Button variant="secondary" size="sm" @click="ncAberta = true">Rejeitar exame / N├úo conformidade</Button>
+-      </div>
+       <NaoConformidadeBancada
+         :show="ncAberta"
+         etapa="IHQ"
+@@ -30,76 +61,28 @@
+         @registrada="aposNaoConformidade"
+       />
+ 
+-      <!-- Resumo do exame IHQ -->
+-      <Card>
+-        <div class="flex flex-wrap items-center gap-3">
+-          <h3 class="text-xl font-extrabold text-gray-900 tabular-nums">
+-            {{ bancada.exame.codigoInternoIhq }}
+-          </h3>
+-          <Badge :variant="STATUS_EXAME_IHQ[bancada.exame.status].variante" size="md">
+-            {{ STATUS_EXAME_IHQ[bancada.exame.status].rotulo }}
+-          </Badge>
+-          <span class="text-sm text-gray-500">
+-            AGHU IHQ {{ bancada.exame.solicitacaoAghuCodigo }} ┬À Recebida {{ formatarDataHora(bancada.exame.recebidaEm) }}
+-          </span>
+-        </div>
+-
+-        <dl class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+-          <div>
+-            <dt class="form-label">Registrada na Recep├º├úo por</dt>
+-            <dd>{{ bancada.exame.registradaPor?.nome || 'N├úo informado' }}</dd>
+-          </div>
+-          <div>
+-            <dt class="form-label">Blocos dispon├¡veis no caso</dt>
+-            <dd>
+-              <span v-if="bancada.blocosDisponiveis.length" class="font-semibold">
+-                {{ bancada.blocosDisponiveis.length }}
+-                {{ bancada.blocosDisponiveis.length === 1 ? 'bloco' : 'blocos' }}
+-              </span>
+-              <Badge v-else variant="warning" size="sm">Aguardando blocos do HP</Badge>
+-            </dd>
+-          </div>
+-          <div>
+-            <dt class="form-label">Rodadas registradas</dt>
+-            <dd class="font-semibold">{{ bancada.rodadas.length }}</dd>
+-          </div>
+-          <div v-if="bancada.exame.concluidaTecnicamenteEm">
+-            <dt class="form-label">Conclu├¡da tecnicamente em</dt>
+-            <dd>{{ formatarDataHora(bancada.exame.concluidaTecnicamenteEm) }}</dd>
+-          </div>
+-        </dl>
+-
+-        <p
+-          v-if="observacaoConsolidada"
+-          class="mt-3 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-800"
+-        >
+-          <strong>Observa├º├úo t├®cnica:</strong> {{ observacaoConsolidada }}
+-        </p>
+-      </Card>
+-
+       <!-- Faixas contextuais -->
+       <Alert
+         v-if="bancada.exame.status === 'SOLICITADA'"
+         variant="info"
+-        title="Exame aguardando chegada na bancada de IHQ"
++        title="Exame aguardando chegada na bancada"
+       >
+-        <p>Registre a chegada do exame para iniciar as rodadas internas.</p>
++        <p>Assuma o exame para registrar a execu├º├úo da IHQ.</p>
+         <Button size="sm" class="mt-2" :loading="assumindo" @click="assumir">Assumir na bancada</Button>
+       </Alert>
+ 
+       <Alert
+         v-else-if="bancada.exame.status === 'RETORNADA_MICROSCOPIA' || bancada.exame.status === 'RESULTADO_REGISTRADO'"
+         variant="success"
+-        title="Etapa t├®cnica da IHQ conclu├¡da"
++        title="IHQ conclu├¡da"
+       >
+-        O exame <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span> foi encerrado tecnicamente (somente leitura). A leitura diagn├│stica
+-        por anticorpo e o laudo pertencem ├á etapa m├®dica; o caso <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> permanece independente.
++        Execu├º├úo t├®cnica encerrada e liberada para leitura m├®dica.
+       </Alert>
+ 
+       <Alert
+         v-else-if="bancada.exame.status === 'CANCELADA'"
+         variant="warning"
+-        :title="bancada.exame.impedimento ? 'Exame IHQ rejeitado / interrompido na bancada' : 'Exame IHQ cancelado'"
++        :title="bancada.exame.impedimento ? 'Exame IHQ rejeitado' : 'Exame IHQ cancelado'"
+       >
+         <template v-if="bancada.exame.impedimento">
+           <p>
+@@ -109,307 +92,24 @@
+             </template>
+           </p>
+           <p class="mt-1 text-xs">
+-            {{ bancada.exame.impedimento.registradoPor.nome }} ┬À {{ formatarDataHora(bancada.exame.impedimento.registradoEm) }}.
+-            O caso de origem <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> permanece inalterado.
++            {{ bancada.exame.impedimento.registradoPor.nome }} ┬À {{ formatarDataHora(bancada.exame.impedimento.registradoEm) }}
+           </p>
+         </template>
+         <template v-else>
+-          Este exame est├í cancelado e permanece dispon├¡vel apenas para consulta.
++          Este exame foi cancelado e est├í dispon├¡vel apenas para consulta.
+         </template>
+       </Alert>
+ 
+-      <!-- Rodadas registradas -->
++      <!-- Card unificado: Execu├º├úo da IHQ -->
+       <Card>
+-        <div class="flex flex-wrap items-baseline justify-between gap-2">
+-          <h3 class="text-lg font-bold text-gray-800">Rodadas da IHQ</h3>
+-          <span class="text-xs text-gray-500">
+-            Registre apenas status e nota t├®cnica da rea├º├úo (leitura positivo/negativo ├® ato m├®dico).
+-          </span>
+-        </div>
+-
+-        <p
+-          v-if="bancada.rodadas.length === 0"
+-          class="mt-3 rounded-md border border-dashed border-gray-300 p-4 text-sm text-gray-500"
+-        >
+-          Nenhuma rodada registrada ainda para <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span>.
+-        </p>
+-
+-        <div v-else class="mt-4 space-y-4">
+-          <section
+-            v-for="rodada in bancada.rodadas"
+-            :key="rodada.id"
+-            class="rounded-md border border-gray-200 bg-gray-50 p-4"
+-          >
+-            <header class="flex flex-wrap items-center justify-between gap-2">
+-              <div class="flex flex-wrap items-center gap-2">
+-                <h4 class="font-bold text-gray-900">Rodada {{ rodada.numeroRodada }}</h4>
+-                <Badge :variant="rodada.viaExecucao === 'INTERNA' ? 'info' : 'warning'" size="sm">
+-                  {{ rodada.viaExecucao === 'INTERNA' ? 'Interna' : 'Externa' }}
+-                </Badge>
+-                <Badge :variant="STATUS_RODADA_IHQ[rodada.status].variante" size="sm">
+-                  {{ STATUS_RODADA_IHQ[rodada.status].rotulo }}
+-                </Badge>
+-                <span v-if="rodada.laboratorioExternoNome" class="text-xs text-gray-600">
+-                  ┬À {{ rodada.laboratorioExternoNome }}
+-                </span>
+-              </div>
+-              <span class="text-xs text-gray-500">
+-                <template v-if="rodada.viaExecucao === 'EXTERNA' && rodada.enviadaEm">
+-                  Enviada {{ formatarDataHora(rodada.enviadaEm) }}
+-                </template>
+-                <template v-else-if="rodada.iniciadaEm">
+-                  Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}
+-                </template>
+-                <template v-if="rodada.recebidaEm"> ┬À Recebida {{ formatarDataHora(rodada.recebidaEm) }}</template>
+-                <template v-if="rodada.concluidaEm"> ┬À Conclu├¡da {{ formatarDataHora(rodada.concluidaEm) }}</template>
+-              </span>
+-            </header>
+-
+-            <!-- Edi├º├úo de rodada interna em execu├º├úo -->
+-            <template v-if="rodadaEditavel(rodada) && rascunhos[rodada.id]">
+-              <div class="mt-3 space-y-4">
+-                <div>
+-                  <p class="form-label">Blocos utilizados *</p>
+-                  <div class="mt-1 flex flex-wrap gap-2">
+-                    <label
+-                      v-for="bloco in bancada.blocosDisponiveis"
+-                      :key="bloco.codigo"
+-                      class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm"
+-                    >
+-                      <input
+-                        v-model="rascunhos[rodada.id].blocosSelecionados"
+-                        type="checkbox"
+-                        :value="bloco.codigo"
+-                        class="rounded border-gray-300 text-paper-primary focus:ring-paper-primary"
+-                      />
+-                      <span class="font-semibold">{{ bloco.rotulo }}</span>
+-                      <span class="text-xs text-gray-500">({{ bloco.codigo }})</span>
+-                    </label>
+-                  </div>
+-                </div>
+-
+-                <div>
+-                  <div class="flex flex-wrap items-end justify-between gap-2">
+-                    <p class="form-label mb-0">Anticorpos da rodada *</p>
+-                    <div class="w-64">
+-                      <SelectBusca
+-                        :id="`ihq-add-anticorpo-${rodada.id}`"
+-                        :model-value="null"
+-                        :opcoes="opcoesAnticorposDisponiveis(rascunhos[rodada.id].anticorpos.map((a) => a.anticorpoId))"
+-                        rotulo="Acrescentar anticorpo ├á rodada"
+-                        placeholder="Acrescentar anticorpo"
+-                        :disabled="ocupado !== null"
+-                        @update:model-value="(valor) => adicionarAnticorpoRascunho(rodada.id, Number(valor))"
+-                      />
+-                    </div>
+-                  </div>
+-
+-                  <ul class="mt-2 space-y-2">
+-                    <li
+-                      v-for="item in rascunhos[rodada.id].anticorpos"
+-                      :key="item.anticorpoId"
+-                      class="flex flex-col gap-2 rounded-md border border-gray-200 bg-white p-3 sm:flex-row sm:items-center"
+-                    >
+-                      <div class="min-w-28">
+-                        <span class="font-bold text-gray-900">{{ item.nome }}</span>
+-                        <span class="ml-1.5 text-xs text-gray-500">({{ DISPONIBILIDADE_ANTICORPO[item.disponibilidadeVerificada] }})</span>
+-                      </div>
+-                      <div class="sm:w-40">
+-                        <SelectBusca
+-                          :id="`ihq-status-anticorpo-${rodada.id}-${item.anticorpoId}`"
+-                          v-model="item.status"
+-                          :opcoes="opcoesStatusAnticorpo"
+-                          :rotulo="`Status do anticorpo ${item.nome}`"
+-                          :disabled="ocupado !== null"
+-                        />
+-                      </div>
+-                      <input
+-                        v-model="item.observacaoTecnica"
+-                        type="text"
+-                        :aria-label="`Nota t├®cnica da rea├º├úo para ${item.nome}`"
+-                        class="form-control flex-1"
+-                        placeholder="Nota t├®cnica da rea├º├úo (ex.: controle adequado, tecido escasso)"
+-                      />
+-                      <button
+-                        type="button"
+-                        class="focus-ring inline-flex items-center justify-center rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-paper-danger-strong"
+-                        :aria-label="`Remover ${item.nome} da rodada`"
+-                        :disabled="rascunhos[rodada.id].anticorpos.length <= 1 || ocupado !== null"
+-                        @click="removerAnticorpoRascunho(rodada.id, item.anticorpoId)"
+-                      >
+-                        <XMarkIcon class="h-4 w-4" aria-hidden="true" />
+-                      </button>
+-                    </li>
+-                  </ul>
+-                </div>
+-
+-                <div>
+-                  <label :for="`ihq-obs-rodada-${rodada.id}`" class="form-label">Observa├º├úo t├®cnica da rodada</label>
+-                  <textarea
+-                    :id="`ihq-obs-rodada-${rodada.id}`"
+-                    v-model="rascunhos[rodada.id].observacao"
+-                    rows="2"
+-                    class="form-control"
+-                    placeholder="Observa├º├Áes t├®cnicas do preparo ou bateria de rea├º├Áes"
+-                  ></textarea>
+-                </div>
+-
+-                <div class="flex flex-wrap justify-end gap-2">
+-                  <Button
+-                    size="sm"
+-                    variant="secondary"
+-                    :loading="ocupado === `salvar-${rodada.id}`"
+-                    :disabled="ocupado !== null"
+-                    @click="salvarRodada(rodada.id)"
+-                  >
+-                    Salvar rodada
+-                  </Button>
+-                  <Button
+-                    size="sm"
+-                    :loading="ocupado === `concluir-${rodada.id}`"
+-                    :disabled="ocupado !== null"
+-                    @click="fecharRodada(rodada.id)"
+-                  >
+-                    Concluir rodada {{ rodada.numeroRodada }}
+-                  </Button>
+-                </div>
+-              </div>
+-            </template>
++        <h3 class="text-lg font-bold text-gray-800">Execu├º├úo da IHQ</h3>
+ 
+-            <!-- Exibi├º├úo somente leitura da rodada -->
+-            <template v-else>
+-              <p class="mt-2 text-sm text-gray-700">
+-                <strong>Blocos:</strong>
+-                {{ rodada.blocosSelecionados.join(', ') || 'N├úo informados' }}
+-              </p>
+-              <ul class="mt-2 flex flex-wrap gap-2">
+-                <li
+-                  v-for="item in rodada.anticorpos"
+-                  :key="item.id"
+-                  class="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm"
+-                >
+-                  <span class="font-bold text-gray-900">{{ item.nome }}</span>
+-                  <span class="ml-1.5 text-xs text-gray-500">
+-                    {{ STATUS_ANTICORPO_RODADA[item.status] }} ┬À {{ DISPONIBILIDADE_ANTICORPO[item.disponibilidadeVerificada] }}
+-                  </span>
+-                  <span v-if="item.observacaoTecnica" class="block text-xs text-gray-600">
+-                    {{ item.observacaoTecnica }}
+-                  </span>
+-                </li>
+-              </ul>
+-              <p v-if="rodada.observacao" class="mt-2 text-sm text-gray-600">
+-                <strong>Observa├º├úo:</strong> {{ rodada.observacao }}
+-              </p>
+-
+-              <!-- Documentos PDF anexados ├á rodada -->
+-              <div v-if="(rodada.documentos?.length ?? 0) > 0" class="mt-3 rounded-md border border-gray-200 bg-white p-3">
+-                <p class="text-xs font-bold uppercase text-gray-500">Resultado externo anexado (PDF)</p>
+-                <ul class="mt-2 space-y-2">
+-                  <li
+-                    v-for="doc in rodada.documentos"
+-                    :key="doc.id"
+-                    class="flex flex-wrap items-center justify-between gap-2 text-sm"
+-                  >
+-                    <div class="flex items-center gap-2 min-w-0">
+-                      <DocumentArrowDownIcon class="h-4 w-4 shrink-0 text-paper-primary-strong" aria-hidden="true" />
+-                      <span class="truncate font-semibold text-gray-900">{{ doc.nomeArquivo }}</span>
+-                      <span v-if="doc.tamanhoBytes" class="text-xs text-gray-500">
+-                        ({{ formatarTamanhoArquivo(doc.tamanhoBytes) }})
+-                      </span>
+-                      <span class="text-xs text-gray-500">┬À {{ formatarDataHora(doc.enviadoEm) }}</span>
+-                    </div>
+-                    <Button
+-                      v-if="authStore.hasPermission('documentos:consultar')"
+-                      size="sm"
+-                      variant="secondary"
+-                      :loading="ocupado === `pdf-${doc.id}`"
+-                      :disabled="ocupado !== null"
+-                      @click="abrirPdf(doc)"
+-                    >
+-                      Abrir PDF
+-                    </Button>
+-                  </li>
+-                </ul>
+-              </div>
+-
+-              <!-- Formul├írio de retorno externo (PDF) para rodadas externas aguardando resultado -->
+-              <form
+-                v-if="bancada.editavel && rodada.viaExecucao === 'EXTERNA' && rodada.status === 'AGUARDANDO_RESULTADO' && retornosExternos[rodada.id]"
+-                class="mt-4 space-y-3 rounded-md border border-paper-warning/40 bg-white p-4"
+-                @submit.prevent="enviarRetornoExterno(rodada.id)"
+-              >
+-                <h5 class="font-bold text-gray-900">Registrar retorno externo (PDF)</h5>
+-                <Alert variant="info">
+-                  Anexar o PDF do resultado externo no Sistema AP n├úo substitui o anexo oficial do documento no AGHU.
+-                </Alert>
+-
+-                <div class="grid gap-3 sm:grid-cols-2">
+-                  <div>
+-                    <label :for="`ihq-retorno-data-${rodada.id}`" class="form-label">Data e hora de recebimento *</label>
+-                    <input
+-                      :id="`ihq-retorno-data-${rodada.id}`"
+-                      v-model="retornosExternos[rodada.id].recebidaEm"
+-                      type="datetime-local"
+-                      required
+-                      class="form-control"
+-                      :disabled="ocupado !== null"
+-                    />
+-                  </div>
+-                  <div>
+-                    <label :for="`ihq-retorno-pdf-${rodada.id}`" class="form-label">Arquivo do resultado (.pdf) *</label>
+-                    <input
+-                      :id="`ihq-retorno-pdf-${rodada.id}`"
+-                      type="file"
+-                      accept="application/pdf,.pdf"
+-                      required
+-                      class="form-control"
+-                      :disabled="ocupado !== null"
+-                      @change="(e) => selecionarArquivoRetorno(rodada.id, e)"
+-                    />
+-                  </div>
+-                </div>
+-
+-                <div>
+-                  <label :for="`ihq-retorno-obs-${rodada.id}`" class="form-label">Observa├º├úo do retorno (opcional)</label>
+-                  <input
+-                    :id="`ihq-retorno-obs-${rodada.id}`"
+-                    v-model="retornosExternos[rodada.id].observacao"
+-                    type="text"
+-                    class="form-control"
+-                    placeholder="Ex.: resultado externo conferido na recep├º├úo da IHQ"
+-                    :disabled="ocupado !== null"
+-                  />
+-                </div>
+-
+-                <div class="flex justify-end">
+-                  <Button
+-                    type="submit"
+-                    size="sm"
+-                    :loading="ocupado === `retorno-${rodada.id}`"
+-                    :disabled="ocupado !== null"
+-                  >
+-                    Registrar retorno e concluir rodada {{ rodada.numeroRodada }}
+-                  </Button>
+-                </div>
+-              </form>
+-            </template>
+-          </section>
+-        </div>
+-
+-        <!-- Nova rodada (interna ou envio externo) -->
+-        <section
+-          v-if="bancada.editavel"
+-          class="mt-5 rounded-md border border-paper-primary/30 bg-white p-4"
+-        >
+-          <h4 class="font-bold text-gray-900">Nova rodada</h4>
++        <!-- CASO A: Exame assumido sem nenhuma rodada registrada -->
++        <template v-if="bancada.editavel && bancada.rodadas.length === 0">
+           <Alert v-if="!bancada.blocosDisponiveis.length" variant="warning" class="mt-3">
+-            O caso de origem <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> ainda n├úo possui blocos ativos dispon├¡veis para iniciar
+-            uma rodada de IHQ.
++            O caso <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> ainda n├úo possui blocos ativos dispon├¡veis para iniciar a IHQ.
+           </Alert>
+-          <p v-else-if="rodadasAbertas.length" class="mt-3 text-sm text-gray-600">
+-            As rodadas s├úo sequenciais: conclua a rodada {{ numerosRodadasAbertas }} antes de iniciar outra.
+-          </p>
+-          <form v-else class="mt-3 space-y-3" @submit.prevent="criarNovaRodada">
++          <form v-else class="mt-3 space-y-4" @submit.prevent="criarExecucaoInicial">
+             <fieldset>
+               <legend class="form-label">Via de execu├º├úo *</legend>
+               <div class="mt-1 flex flex-wrap gap-2">
+@@ -461,7 +161,7 @@
+             </div>
+ 
+             <div>
+-              <p class="form-label">Blocos do caso de origem *</p>
++              <p class="form-label">Blocos utilizados *</p>
+               <div class="mt-1 flex flex-wrap gap-2">
+                 <label
+                   v-for="bloco in bancada.blocosDisponiveis"
+@@ -481,7 +181,7 @@
+             </div>
+ 
+             <div>
+-              <label for="ihq-nova-rodada-anticorpo" class="form-label">Anticorpos da rodada *</label>
++              <label for="ihq-nova-rodada-anticorpo" class="form-label">Anticorpos *</label>
+               <div class="flex flex-wrap items-center gap-2">
+                 <div class="w-72">
+                   <SelectBusca
+@@ -489,7 +189,7 @@
+                     :model-value="null"
+                     :opcoes="opcoesAnticorposDisponiveis(novaRodada.anticorpoIds)"
+                     rotulo="Selecionar anticorpo"
+-                    placeholder="Selecionar anticorpo do cat├ílogo"
++                    placeholder="Selecionar anticorpo"
+                     :disabled="ocupado !== null"
+                     @update:model-value="(valor) => adicionarAnticorpoNovaRodada(Number(valor))"
+                   />
+@@ -515,7 +215,7 @@
+             </div>
+ 
+             <div>
+-              <label for="ihq-nova-rodada-obs" class="form-label">Observa├º├úo t├®cnica (opcional)</label>
++              <label for="ihq-nova-rodada-obs" class="form-label">Observa├º├úo t├®cnica</label>
+               <input
+                 id="ihq-nova-rodada-obs"
+                 v-model="novaRodada.observacao"
+@@ -526,64 +226,414 @@
+             </div>
+ 
+             <div class="flex justify-end">
+-              <Button type="submit" size="sm" :loading="ocupado === 'nova-rodada'" :disabled="ocupado !== null">
+-                {{ novaRodada.viaExecucao === 'EXTERNA' ? 'Registrar envio externo' : 'Iniciar rodada interna' }}
++              <Button type="submit" :loading="ocupado === 'nova-rodada'" :disabled="ocupado !== null">
++                {{ novaRodada.viaExecucao === 'EXTERNA' ? 'Registrar envio externo' : 'Iniciar execu├º├úo interna' }}
+               </Button>
+             </div>
+           </form>
+-        </section>
+-      </Card>
++        </template>
+ 
+-      <Alert v-if="erroAcao" variant="danger">{{ erroAcao }}</Alert>
++        <!-- CASO B: Rodada interna em execu├º├úo -->
++        <template v-else-if="bancada.editavel && rodadaAtiva && rodadaAtiva.viaExecucao === 'INTERNA' && rascunhos[rodadaAtiva.id]">
++          <div class="mt-3 space-y-4">
++            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
++              <div class="flex flex-wrap items-center gap-2">
++                <Badge variant="info" size="sm">Execu├º├úo interna</Badge>
++                <Badge :variant="STATUS_RODADA_IHQ[rodadaAtiva.status].variante" size="sm">
++                  {{ STATUS_RODADA_IHQ[rodadaAtiva.status].rotulo }}
++                </Badge>
++              </div>
++              <span v-if="rodadaAtiva.iniciadaEm">Iniciada em {{ formatarDataHora(rodadaAtiva.iniciadaEm) }}</span>
++            </div>
+ 
+-      <!-- Conclus├úo t├®cnica da IHQ -->
+-      <Card v-if="bancada.editavel && authStore.hasPermission('ihq:concluir')">
+-        <h3 class="text-lg font-bold text-gray-800">Conclus├úo t├®cnica da IHQ</h3>
+-        <p class="mt-1 text-sm text-gray-600">
+-          Encerra a etapa t├®cnica do exame <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span>. O resultado fica dispon├¡vel na aba IHQ
+-          do caso <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span>, cujo status atual ├® preservado.
+-        </p>
+-        <div class="mt-3">
+-          <label for="ihq-obs-final" class="form-label">Observa├º├úo t├®cnica consolidada (opcional)</label>
+-          <textarea
+-            id="ihq-obs-final"
+-            v-model="observacaoTecnicaFinal"
+-            rows="2"
+-            class="form-control"
+-            placeholder="Ex.: Rea├º├Áes internas executadas com controles positivos adequados."
+-          ></textarea>
+-        </div>
+-        <div class="mt-4 flex flex-wrap items-center justify-end gap-3">
+-          <p v-if="motivoBloqueioConclusao" id="ihq-conclusao-bloqueio" class="text-sm text-paper-warning-strong">
+-            {{ motivoBloqueioConclusao }}
++            <div>
++              <p class="form-label">Blocos utilizados *</p>
++              <div class="mt-1 flex flex-wrap gap-2">
++                <label
++                  v-for="bloco in bancada.blocosDisponiveis"
++                  :key="bloco.codigo"
++                  class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm"
++                >
++                  <input
++                    v-model="rascunhos[rodadaAtiva.id].blocosSelecionados"
++                    type="checkbox"
++                    :value="bloco.codigo"
++                    class="rounded border-gray-300 text-paper-primary focus:ring-paper-primary"
++                  />
++                  <span class="font-semibold">{{ bloco.rotulo }}</span>
++                  <span class="text-xs text-gray-500">({{ bloco.codigo }})</span>
++                </label>
++              </div>
++            </div>
++
++            <div>
++              <div class="mb-2 flex flex-wrap items-end justify-between gap-2">
++                <p class="form-label mb-0">Anticorpos *</p>
++                <div class="w-64">
++                  <SelectBusca
++                    :id="`ihq-add-anticorpo-${rodadaAtiva.id}`"
++                    :model-value="null"
++                    :opcoes="opcoesAnticorposDisponiveis(rascunhos[rodadaAtiva.id].anticorpos.map((a) => a.anticorpoId))"
++                    rotulo="Acrescentar anticorpo"
++                    placeholder="Acrescentar anticorpo"
++                    :disabled="ocupado !== null"
++                    @update:model-value="(valor) => adicionarAnticorpoRascunho(rodadaAtiva!.id, Number(valor))"
++                  />
++                </div>
++              </div>
++
++              <ul class="space-y-2">
++                <li
++                  v-for="item in rascunhos[rodadaAtiva.id].anticorpos"
++                  :key="item.anticorpoId"
++                  class="flex flex-col gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 sm:flex-row sm:items-center"
++                >
++                  <div class="min-w-28">
++                    <span class="font-bold text-gray-900">{{ item.nome }}</span>
++                  </div>
++                  <div class="sm:w-40">
++                    <SelectBusca
++                      :id="`ihq-status-anticorpo-${rodadaAtiva.id}-${item.anticorpoId}`"
++                      v-model="item.status"
++                      :opcoes="opcoesStatusAnticorpo"
++                      :rotulo="`Status do anticorpo ${item.nome}`"
++                      :disabled="ocupado !== null"
++                    />
++                  </div>
++                  <input
++                    v-model="item.observacaoTecnica"
++                    type="text"
++                    :aria-label="`Nota t├®cnica para ${item.nome}`"
++                    class="form-control flex-1"
++                    placeholder="Nota t├®cnica (ex.: controle adequado, tecido escasso)"
++                  />
++                  <button
++                    type="button"
++                    class="focus-ring inline-flex items-center justify-center rounded-md p-2 text-gray-500 hover:bg-gray-200 hover:text-paper-danger-strong"
++                    :aria-label="`Remover ${item.nome}`"
++                    :disabled="rascunhos[rodadaAtiva.id].anticorpos.length <= 1 || ocupado !== null"
++                    @click="removerAnticorpoRascunho(rodadaAtiva!.id, item.anticorpoId)"
++                  >
++                    <XMarkIcon class="h-4 w-4" aria-hidden="true" />
++                  </button>
++                </li>
++              </ul>
++            </div>
++
++            <div>
++              <label :for="`ihq-obs-rodada-${rodadaAtiva.id}`" class="form-label">Observa├º├úo t├®cnica</label>
++              <textarea
++                :id="`ihq-obs-rodada-${rodadaAtiva.id}`"
++                v-model="rascunhos[rodadaAtiva.id].observacao"
++                rows="2"
++                class="form-control"
++                placeholder="Ex.: controles positivos adequados"
++              ></textarea>
++            </div>
++
++            <div v-if="authStore.hasPermission('ihq:concluir')" class="flex justify-end">
++              <Button
++                :loading="ocupado === `concluir-${rodadaAtiva.id}`"
++                :disabled="ocupado !== null"
++                @click="concluirFluxoInterno(rodadaAtiva.id)"
++              >
++                Concluir IHQ
++              </Button>
++            </div>
++          </div>
++        </template>
++
++        <!-- CASO C: Rodada externa aguardando resultado (ex.: IH-0002/26) -->
++        <template v-else-if="bancada.editavel && rodadaAtiva && rodadaAtiva.viaExecucao === 'EXTERNA' && rodadaAtiva.status === 'AGUARDANDO_RESULTADO' && retornosExternos[rodadaAtiva.id]">
++          <div class="mt-3 space-y-4">
++            <div class="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
++              <div class="flex flex-wrap items-center justify-between gap-2">
++                <div class="flex flex-wrap items-center gap-2">
++                  <Badge variant="warning" size="sm">Laborat├│rio externo</Badge>
++                  <Badge :variant="STATUS_RODADA_IHQ[rodadaAtiva.status].variante" size="sm">
++                    {{ STATUS_RODADA_IHQ[rodadaAtiva.status].rotulo }}
++                  </Badge>
++                  <span v-if="rodadaAtiva.laboratorioExternoNome" class="text-xs text-gray-600">
++                    ┬À {{ rodadaAtiva.laboratorioExternoNome }}
++                  </span>
++                </div>
++                <span v-if="rodadaAtiva.enviadaEm" class="text-xs text-gray-500">
++                  Enviada em {{ formatarDataHora(rodadaAtiva.enviadaEm) }}
++                </span>
++              </div>
++              <div class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-gray-700">
++                <span><strong>Blocos:</strong> {{ rodadaAtiva.blocosSelecionados.join(', ') || 'ÔÇö' }}</span>
++                <span><strong>Anticorpos:</strong> {{ rodadaAtiva.anticorpos.map((a) => a.nome).join(', ') || 'ÔÇö' }}</span>
++              </div>
++              <p v-if="rodadaAtiva.observacao" class="mt-1 text-xs text-gray-600">
++                {{ rodadaAtiva.observacao }}
++              </p>
++            </div>
++
++            <form
++              class="space-y-3 rounded-md border border-gray-200 bg-white p-4"
++              @submit.prevent="registrarRetornoEConcluir(rodadaAtiva.id)"
++            >
++              <h4 class="font-bold text-gray-900">Registrar retorno externo (PDF)</h4>
++              <Alert variant="info">
++                Anexar o PDF aqui n├úo substitui o anexo oficial no AGHU.
++              </Alert>
++
++              <div class="grid gap-3 sm:grid-cols-2">
++                <div>
++                  <label :for="`ihq-retorno-data-${rodadaAtiva.id}`" class="form-label">Data e hora de recebimento *</label>
++                  <input
++                    :id="`ihq-retorno-data-${rodadaAtiva.id}`"
++                    v-model="retornosExternos[rodadaAtiva.id].recebidaEm"
++                    type="datetime-local"
++                    required
++                    class="form-control"
++                    :disabled="ocupado !== null"
++                  />
++                </div>
++                <div>
++                  <label :for="`ihq-retorno-pdf-${rodadaAtiva.id}`" class="form-label">Arquivo PDF *</label>
++                  <input
++                    :id="`ihq-retorno-pdf-${rodadaAtiva.id}`"
++                    type="file"
++                    accept="application/pdf,.pdf"
++                    required
++                    class="block w-full rounded-md border border-gray-300 bg-white text-sm text-gray-700 shadow-sm file:mr-3 file:cursor-pointer file:rounded-l-md file:border-0 file:border-r file:border-gray-300 file:bg-gray-100 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-gray-800 hover:file:bg-gray-200 focus:border-paper-primary focus:outline-none focus:ring-1 focus:ring-paper-primary"
++                    :disabled="ocupado !== null"
++                    @change="(e) => selecionarArquivoRetorno(rodadaAtiva!.id, e)"
++                  />
++                </div>
++              </div>
++
++              <div>
++                <label :for="`ihq-retorno-obs-${rodadaAtiva.id}`" class="form-label">Observa├º├úo do retorno</label>
++                <input
++                  :id="`ihq-retorno-obs-${rodadaAtiva.id}`"
++                  v-model="retornosExternos[rodadaAtiva.id].observacao"
++                  type="text"
++                  class="form-control"
++                  placeholder="Ex.: resultado externo conferido na recep├º├úo da IHQ"
++                  :disabled="ocupado !== null"
++                />
++              </div>
++
++              <div class="flex justify-end">
++                <Button
++                  type="submit"
++                  :loading="ocupado === `retorno-${rodadaAtiva.id}`"
++                  :disabled="ocupado !== null"
++                >
++                  Registrar retorno e concluir IHQ
++                </Button>
++              </div>
++            </form>
++          </div>
++        </template>
++
++        <!-- CASO D: Exame edit├ível com rodada(s) j├í conclu├¡da(s) (ex.: RESULTADO_RECEBIDO ainda n├úo conclu├¡do tecnicamente) -->
++        <template v-else-if="bancada.editavel && ultimaRodada">
++          <div class="mt-3 space-y-4">
++            <section class="rounded-md border border-gray-200 bg-gray-50 p-4">
++              <header class="flex flex-wrap items-center justify-between gap-2">
++                <div class="flex flex-wrap items-center gap-2">
++                  <Badge :variant="ultimaRodada.viaExecucao === 'INTERNA' ? 'info' : 'warning'" size="sm">
++                    {{ ultimaRodada.viaExecucao === 'INTERNA' ? 'Execu├º├úo interna' : 'Laborat├│rio externo' }}
++                  </Badge>
++                  <Badge :variant="STATUS_RODADA_IHQ[ultimaRodada.status].variante" size="sm">
++                    {{ STATUS_RODADA_IHQ[ultimaRodada.status].rotulo }}
++                  </Badge>
++                  <span v-if="ultimaRodada.laboratorioExternoNome" class="text-xs text-gray-600">
++                    ┬À {{ ultimaRodada.laboratorioExternoNome }}
++                  </span>
++                </div>
++                <span class="text-xs text-gray-500">
++                  <template v-if="ultimaRodada.viaExecucao === 'EXTERNA' && ultimaRodada.enviadaEm">
++                    Enviada {{ formatarDataHora(ultimaRodada.enviadaEm) }}
++                  </template>
++                  <template v-else-if="ultimaRodada.iniciadaEm">
++                    Iniciada {{ formatarDataHora(ultimaRodada.iniciadaEm) }}
++                  </template>
++                  <template v-if="ultimaRodada.recebidaEm"> ┬À Recebida {{ formatarDataHora(ultimaRodada.recebidaEm) }}</template>
++                  <template v-if="ultimaRodada.concluidaEm"> ┬À Conclu├¡da {{ formatarDataHora(ultimaRodada.concluidaEm) }}</template>
++                </span>
++              </header>
++
++              <p class="mt-2 text-sm text-gray-700">
++                <strong>Blocos:</strong> {{ ultimaRodada.blocosSelecionados.join(', ') || 'N├úo informados' }}
++              </p>
++
++              <ul class="mt-2 flex flex-wrap gap-2">
++                <li
++                  v-for="item in ultimaRodada.anticorpos"
++                  :key="item.id"
++                  class="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm"
++                >
++                  <span class="font-bold text-gray-900">{{ item.nome }}</span>
++                  <span class="ml-1.5 text-xs text-gray-500">{{ STATUS_ANTICORPO_RODADA[item.status] }}</span>
++                  <span v-if="item.observacaoTecnica" class="block text-xs text-gray-600">{{ item.observacaoTecnica }}</span>
++                </li>
++              </ul>
++
++              <p v-if="ultimaRodada.observacao" class="mt-2 text-sm text-gray-600">
++                <strong>Observa├º├úo:</strong> {{ ultimaRodada.observacao }}
++              </p>
++
++              <div v-if="(ultimaRodada.documentos?.length ?? 0) > 0" class="mt-3 rounded-md border border-gray-200 bg-white p-3">
++                <p class="text-xs font-bold uppercase text-gray-500">Resultado externo anexado (PDF)</p>
++                <ul class="mt-2 space-y-2">
++                  <li
++                    v-for="doc in ultimaRodada.documentos"
++                    :key="doc.id"
++                    class="flex flex-wrap items-center justify-between gap-2 text-sm"
++                  >
++                    <div class="flex min-w-0 items-center gap-2">
++                      <DocumentArrowDownIcon class="h-4 w-4 shrink-0 text-paper-primary-strong" aria-hidden="true" />
++                      <span class="truncate font-semibold text-gray-900">{{ doc.nomeArquivo }}</span>
++                      <span v-if="doc.tamanhoBytes" class="text-xs text-gray-500">
++                        ({{ formatarTamanhoArquivo(doc.tamanhoBytes) }})
++                      </span>
++                      <span class="text-xs text-gray-500">┬À {{ formatarDataHora(doc.enviadoEm) }}</span>
++                    </div>
++                    <Button
++                      v-if="authStore.hasPermission('documentos:consultar')"
++                      size="sm"
++                      variant="secondary"
++                      :loading="ocupado === `pdf-${doc.id}`"
++                      :disabled="ocupado !== null"
++                      @click="abrirPdf(doc)"
++                    >
++                      Abrir PDF
++                    </Button>
++                  </li>
++                </ul>
++              </div>
++            </section>
++
++            <div v-if="authStore.hasPermission('ihq:concluir')" class="flex justify-end">
++              <Button
++                :loading="ocupado === 'conclusao-exame'"
++                :disabled="ocupado !== null"
++                @click="concluirEtapaTecnica(ultimaRodada.observacao ?? null)"
++              >
++                Concluir IHQ
++              </Button>
++            </div>
++          </div>
++        </template>
++
++        <!-- Modo somente leitura (exame SOLICITADA sem rodadas, RETORNADA_MICROSCOPIA, RESULTADO_REGISTRADO ou CANCELADA) -->
++        <template v-else-if="!bancada.editavel">
++          <p
++            v-if="bancada.rodadas.length === 0 && !observacaoConsolidada"
++            class="mt-3 rounded-md border border-dashed border-gray-300 p-4 text-sm text-gray-500"
++          >
++            Nenhuma execu├º├úo registrada.
+           </p>
+-          <Button
+-            :loading="ocupado === 'conclusao-exame'"
+-            :disabled="ocupado !== null || motivoBloqueioConclusao !== null"
+-            :aria-describedby="motivoBloqueioConclusao ? 'ihq-conclusao-bloqueio' : undefined"
+-            @click="confirmandoConclusao = true"
++          <p
++            v-if="observacaoConsolidada && !rodadaJaExibeObservacaoConsolidada"
++            class="mt-3 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-800"
+           >
+-            Concluir etapa t├®cnica da IHQ
+-          </Button>
++            <strong>Observa├º├úo t├®cnica:</strong> {{ observacaoConsolidada }}
++          </p>
++        </template>
++
++        <!-- Hist├│rico compacto de rodadas (todas quando !editavel, ou rodadas anteriores quando editavel) -->
++        <div
++          v-if="rodadasSomenteLeitura.length > 0"
++          class="mt-4 space-y-3"
++          :class="bancada.editavel ? 'border-t border-gray-200 pt-4' : ''"
++        >
++          <p v-if="bancada.editavel" class="text-xs font-bold uppercase text-gray-500">
++            Rodadas anteriores
++          </p>
++          <section
++            v-for="rodada in rodadasSomenteLeitura"
++            :key="rodada.id"
++            class="rounded-md border border-gray-200 bg-gray-50 p-3.5"
++          >
++            <header class="flex flex-wrap items-center justify-between gap-2">
++              <div class="flex flex-wrap items-center gap-2">
++                <h4 v-if="bancada.rodadas.length > 1" class="text-sm font-bold text-gray-900">
++                  Rodada {{ rodada.numeroRodada }}
++                </h4>
++                <Badge :variant="rodada.viaExecucao === 'INTERNA' ? 'info' : 'warning'" size="sm">
++                  {{ rodada.viaExecucao === 'INTERNA' ? 'Execu├º├úo interna' : 'Laborat├│rio externo' }}
++                </Badge>
++                <Badge :variant="STATUS_RODADA_IHQ[rodada.status].variante" size="sm">
++                  {{ STATUS_RODADA_IHQ[rodada.status].rotulo }}
++                </Badge>
++                <span v-if="rodada.laboratorioExternoNome" class="text-xs text-gray-600">
++                  ┬À {{ rodada.laboratorioExternoNome }}
++                </span>
++              </div>
++              <span class="text-xs text-gray-500">
++                <template v-if="rodada.viaExecucao === 'EXTERNA' && rodada.enviadaEm">
++                  Enviada {{ formatarDataHora(rodada.enviadaEm) }}
++                </template>
++                <template v-else-if="rodada.iniciadaEm">
++                  Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}
++                </template>
++                <template v-if="rodada.recebidaEm"> ┬À Recebida {{ formatarDataHora(rodada.recebidaEm) }}</template>
++                <template v-if="rodada.concluidaEm"> ┬À Conclu├¡da {{ formatarDataHora(rodada.concluidaEm) }}</template>
++              </span>
++            </header>
++
++            <p class="mt-2 text-sm text-gray-700">
++              <strong>Blocos:</strong> {{ rodada.blocosSelecionados.join(', ') || 'N├úo informados' }}
++            </p>
++
++            <ul class="mt-2 flex flex-wrap gap-2">
++              <li
++                v-for="item in rodada.anticorpos"
++                :key="item.id"
++                class="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm"
++              >
++                <span class="font-bold text-gray-900">{{ item.nome }}</span>
++                <span class="ml-1.5 text-xs text-gray-500">{{ STATUS_ANTICORPO_RODADA[item.status] }}</span>
++                <span v-if="item.observacaoTecnica" class="block text-xs text-gray-600">
++                  {{ item.observacaoTecnica }}
++                </span>
++              </li>
++            </ul>
++
++            <p v-if="rodada.observacao" class="mt-2 text-sm text-gray-600">
++              <strong>Observa├º├úo:</strong> {{ rodada.observacao }}
++            </p>
++
++            <div v-if="(rodada.documentos?.length ?? 0) > 0" class="mt-3 rounded-md border border-gray-200 bg-white p-3">
++              <p class="text-xs font-bold uppercase text-gray-500">Resultado externo anexado (PDF)</p>
++              <ul class="mt-2 space-y-2">
++                <li
++                  v-for="doc in rodada.documentos"
++                  :key="doc.id"
++                  class="flex flex-wrap items-center justify-between gap-2 text-sm"
++                >
++                  <div class="flex min-w-0 items-center gap-2">
++                    <DocumentArrowDownIcon class="h-4 w-4 shrink-0 text-paper-primary-strong" aria-hidden="true" />
++                    <span class="truncate font-semibold text-gray-900">{{ doc.nomeArquivo }}</span>
++                    <span v-if="doc.tamanhoBytes" class="text-xs text-gray-500">
++                      ({{ formatarTamanhoArquivo(doc.tamanhoBytes) }})
++                    </span>
++                    <span class="text-xs text-gray-500">┬À {{ formatarDataHora(doc.enviadoEm) }}</span>
++                  </div>
++                  <Button
++                    v-if="authStore.hasPermission('documentos:consultar')"
++                    size="sm"
++                    variant="secondary"
++                    :loading="ocupado === `pdf-${doc.id}`"
++                    :disabled="ocupado !== null"
++                    @click="abrirPdf(doc)"
++                  >
++                    Abrir PDF
++                  </Button>
++                </li>
++              </ul>
++            </div>
++          </section>
+         </div>
+       </Card>
+ 
+-      <Modal :show="confirmandoConclusao" size="md" :close-on-backdrop="false" @close="confirmandoConclusao = false">
+-        <template #header>
+-          Concluir etapa t├®cnica da IHQ
+-          <span class="whitespace-nowrap">{{ bancada.exame.codigoInternoIhq }}</span>
+-        </template>
+-        <Alert variant="warning" title="Confirme a conclus├úo">
+-          Ap├│s a conclus├úo, as rodadas do exame ficam somente leitura e n├úo podem mais ser alteradas na bancada.
+-        </Alert>
+-        <p v-if="observacaoTecnicaFinal.trim()" class="mt-3 text-sm">
+-          <span class="font-bold">Observa├º├úo t├®cnica:</span> {{ observacaoTecnicaFinal.trim() }}
+-        </p>
+-        <template #footer>
+-          <Button variant="secondary" :disabled="ocupado !== null" @click="confirmandoConclusao = false">Voltar</Button>
+-          <Button :loading="ocupado === 'conclusao-exame'" @click="concluirEtapaTecnica">Confirmar conclus├úo</Button>
+-        </template>
+-      </Modal>
++      <Alert v-if="erroAcao" variant="danger">{{ erroAcao }}</Alert>
+     </template>
+   </div>
+ </template>
+@@ -597,12 +647,10 @@ import Badge from '../../components/Badge.vue';
+ import Button from '../../components/Button.vue';
+ import Card from '../../components/Card.vue';
+ import LoadingIndicator from '../../components/LoadingIndicator.vue';
+-import Modal from '../../components/Modal.vue';
+ import SelectBusca from '../../components/SelectBusca.vue';
+ import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
+ import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
+ import {
+-  DISPONIBILIDADE_ANTICORPO,
+   STATUS_ANTICORPO_RODADA,
+   STATUS_EXAME_IHQ,
+   STATUS_RODADA_IHQ,
+@@ -651,7 +699,6 @@ const erroAcao = ref<string | null>(null);
+ const assumindo = ref(false);
+ const ncAberta = ref(false);
+ const ocupado = ref<string | null>(null);
+-const observacaoTecnicaFinal = ref('');
+ 
+ const rascunhos = reactive<Record<number, RascunhoRodada>>({});
+ const retornosExternos = reactive<Record<number, RascunhoRetornoExterno>>({});
+@@ -670,35 +717,46 @@ const novaRodada = reactive<{
+ });
+ 
+ const bancada = computed(() => store.bancada);
+-const observacaoConsolidada = computed(
+-  () => bancada.value?.exame.observacaoTecnica || bancada.value?.exame.resultadoTecnico || null,
++const podeRejeitar = computed(
++  () =>
++    Boolean(
++      bancada.value &&
++        !['CANCELADA', 'RETORNADA_MICROSCOPIA', 'RESULTADO_REGISTRADO'].includes(bancada.value.exame.status) &&
++        authStore.hasPermission('ihq:registrar'),
++    ),
+ );
+ 
+-const rodadaEditavel = (rodada: RodadaIhqResumo): boolean =>
+-  Boolean(bancada.value?.editavel && rodada.status === 'EM_EXECUCAO' && rodada.viaExecucao === 'INTERNA');
++const RODADAS_ABERTAS: RodadaIhqResumo['status'][] = ['PLANEJADA', 'EM_EXECUCAO', 'AGUARDANDO_RESULTADO'];
+ 
+-const opcoesStatusAnticorpo = (Object.keys(STATUS_ANTICORPO_RODADA) as AnticorpoRodadaResumo['status'][]).map(
+-  (valor) => ({ valor, rotulo: STATUS_ANTICORPO_RODADA[valor] }),
++const rodadaAtiva = computed<RodadaIhqResumo | null>(
++  () => (bancada.value?.rodadas ?? []).find((r) => RODADAS_ABERTAS.includes(r.status)) ?? null,
+ );
+ 
+-const RODADAS_ABERTAS: RodadaIhqResumo['status'][] = ['PLANEJADA', 'EM_EXECUCAO', 'AGUARDANDO_RESULTADO'];
+-const rodadasAbertas = computed(() =>
+-  (bancada.value?.rodadas ?? []).filter((r) => RODADAS_ABERTAS.includes(r.status)),
++const ultimaRodada = computed<RodadaIhqResumo | null>(() => {
++  const lista = bancada.value?.rodadas ?? [];
++  return lista.length ? lista[lista.length - 1] : null;
++});
++
++/** Rodadas exibidas em modo somente leitura: todas quando exame encerrado, ou apenas as anteriores ├á rodada em foco quando edit├ível. */
++const rodadasSomenteLeitura = computed<RodadaIhqResumo[]>(() => {
++  const lista = bancada.value?.rodadas ?? [];
++  if (!bancada.value?.editavel) return lista;
++  const focoId = rodadaAtiva.value?.id ?? ultimaRodada.value?.id ?? null;
++  return focoId === null ? [] : lista.filter((r) => r.id !== focoId);
++});
++
++const observacaoConsolidada = computed(
++  () => (bancada.value?.exame.observacaoTecnica || bancada.value?.exame.resultadoTecnico || '').trim() || null,
+ );
+-const numerosRodadasAbertas = computed(() => rodadasAbertas.value.map((r) => r.numeroRodada).join(', '));
+ 
+-/** Motivo pelo qual a conclus├úo t├®cnica ainda n├úo ├® poss├¡vel (espelha as regras 422 do backend). */
+-const motivoBloqueioConclusao = computed<string | null>(() => {
+-  if (!bancada.value) return null;
+-  if (rodadasAbertas.value.length) {
+-    return `Conclua a rodada ${numerosRodadasAbertas.value} antes de encerrar a etapa t├®cnica.`;
+-  }
+-  if (!bancada.value.rodadas.some((r) => r.status === 'CONCLUIDA')) {
+-    return 'Conclua ao menos uma rodada antes de encerrar a etapa t├®cnica.';
+-  }
+-  return null;
++const rodadaJaExibeObservacaoConsolidada = computed(() => {
++  if (!observacaoConsolidada.value) return false;
++  return (bancada.value?.rodadas ?? []).some((r) => (r.observacao ?? '').trim() === observacaoConsolidada.value);
+ });
+-const confirmandoConclusao = ref(false);
++
++const opcoesStatusAnticorpo = (Object.keys(STATUS_ANTICORPO_RODADA) as AnticorpoRodadaResumo['status'][]).map(
++  (valor) => ({ valor, rotulo: STATUS_ANTICORPO_RODADA[valor] }),
++);
+ 
+ function nomeAnticorpo(id: number): string {
+   return bancada.value?.catalogoAnticorpos.find((a) => a.id === id)?.nome ?? `#${id}`;
+@@ -720,10 +778,10 @@ function sincronizarRascunhos(): void {
+   }
+   if (!bancada.value) return;
+   for (const rodada of bancada.value.rodadas) {
+-    if (rodadaEditavel(rodada)) {
++    if (bancada.value.editavel && rodada.viaExecucao === 'INTERNA' && RODADAS_ABERTAS.includes(rodada.status)) {
+       rascunhos[rodada.id] = {
+         blocosSelecionados: [...rodada.blocosSelecionados],
+-        observacao: rodada.observacao ?? '',
++        observacao: rodada.observacao ?? bancada.value.exame.observacaoTecnica ?? '',
+         anticorpos: rodada.anticorpos.map((a) => ({
+           anticorpoId: a.anticorpoId,
+           nome: a.nome,
+@@ -741,7 +799,6 @@ function sincronizarRascunhos(): void {
+       };
+     }
+   }
+-  observacaoTecnicaFinal.value = bancada.value.exame.observacaoTecnica ?? '';
+   if (!novaRodada.blocosSelecionados.length && bancada.value.blocosDisponiveis.length === 1) {
+     novaRodada.blocosSelecionados = [bancada.value.blocosDisponiveis[0].codigo];
+   }
+@@ -809,50 +866,48 @@ function removerAnticorpoNovaRodada(anticorpoId: number): void {
+   novaRodada.anticorpoIds = novaRodada.anticorpoIds.filter((id) => id !== anticorpoId);
+ }
+ 
+-async function criarNovaRodada(): Promise<void> {
++async function criarExecucaoInicial(): Promise<void> {
+   if (!bancada.value) return;
+   erroAcao.value = null;
+   if (!novaRodada.blocosSelecionados.length) {
+-    erroAcao.value = 'Selecione ao menos um bloco ativo do caso de origem.';
++    erroAcao.value = 'Selecione ao menos um bloco do caso.';
+     toast.error(erroAcao.value);
+     return;
+   }
+   if (!novaRodada.anticorpoIds.length) {
+-    erroAcao.value = 'Selecione ao menos um anticorpo do cat├ílogo.';
++    erroAcao.value = 'Selecione ao menos um anticorpo.';
+     toast.error(erroAcao.value);
+     return;
+   }
+   if (novaRodada.viaExecucao === 'EXTERNA' && !novaRodada.enviadaEm.trim()) {
+-    erroAcao.value = 'Informe a data e hora de envio para o laborat├│rio externo.';
++    erroAcao.value = 'Informe a data e hora de envio.';
+     toast.error(erroAcao.value);
+     return;
+   }
+   ocupado.value = 'nova-rodada';
+   try {
+-    const res =
+-      novaRodada.viaExecucao === 'EXTERNA'
+-        ? await store.criarRodadaExterna({
+-            codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
+-            blocosSelecionados: [...novaRodada.blocosSelecionados],
+-            anticorpoIds: [...novaRodada.anticorpoIds],
+-            enviadaEm: new Date(novaRodada.enviadaEm).toISOString(),
+-            observacao: novaRodada.observacao.trim() || null,
+-          })
+-        : await store.criarRodada({
+-            codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
+-            blocosSelecionados: [...novaRodada.blocosSelecionados],
+-            anticorpoIds: [...novaRodada.anticorpoIds],
+-            observacao: novaRodada.observacao.trim() || null,
+-          });
++    const enviadaExterna = novaRodada.viaExecucao === 'EXTERNA';
++    if (enviadaExterna) {
++      await store.criarRodadaExterna({
++        codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
++        blocosSelecionados: [...novaRodada.blocosSelecionados],
++        anticorpoIds: [...novaRodada.anticorpoIds],
++        enviadaEm: new Date(novaRodada.enviadaEm).toISOString(),
++        observacao: novaRodada.observacao.trim() || null,
++      });
++    } else {
++      await store.criarRodada({
++        codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
++        blocosSelecionados: [...novaRodada.blocosSelecionados],
++        anticorpoIds: [...novaRodada.anticorpoIds],
++        observacao: novaRodada.observacao.trim() || null,
++      });
++    }
+     novaRodada.anticorpoIds = [];
+     novaRodada.observacao = '';
+     novaRodada.enviadaEm = agoraLocalInput();
+     sincronizarRascunhos();
+-    toast.success(
+-      novaRodada.viaExecucao === 'EXTERNA'
+-        ? `Rodada ${res.rodada.numeroRodada} enviada para laborat├│rio externo.`
+-        : `Rodada ${res.rodada.numeroRodada} iniciada.`,
+-    );
++    toast.success(enviadaExterna ? 'Envio para laborat├│rio externo registrado.' : 'Execu├º├úo interna iniciada.');
+   } catch (erro) {
+     erroAcao.value = mensagemDeErro(erro);
+     toast.error(erroAcao.value);
+@@ -867,12 +922,14 @@ function selecionarArquivoRetorno(rodadaId: number, evento: Event): void {
+   retornosExternos[rodadaId].arquivo = input?.files?.[0] ?? null;
+ }
+ 
+-async function enviarRetornoExterno(rodadaId: number): Promise<void> {
++async function registrarRetornoEConcluir(rodadaId: number): Promise<void> {
+   if (!bancada.value || !retornosExternos[rodadaId]) return;
+   const form = retornosExternos[rodadaId];
++  const codigoIhq = bancada.value.exame.codigoInternoIhq;
++  const obsAnterior = rodadaAtiva.value?.observacao ?? null;
+   erroAcao.value = null;
+   if (!form.recebidaEm.trim()) {
+-    erroAcao.value = 'Informe a data e hora de recebimento do resultado externo.';
++    erroAcao.value = 'Informe a data e hora de recebimento.';
+     toast.error(erroAcao.value);
+     return;
+   }
+@@ -881,21 +938,30 @@ async function enviarRetornoExterno(rodadaId: number): Promise<void> {
+     toast.error(erroAcao.value);
+     return;
+   }
++  const obs = form.observacao.trim() || null;
+   ocupado.value = `retorno-${rodadaId}`;
+   try {
+-    const res = await store.registrarRetornoExterno({
+-      codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
++    await store.registrarRetornoExterno({
++      codigoInternoIhq: codigoIhq,
+       rodadaId,
+       recebidaEm: new Date(form.recebidaEm).toISOString(),
+-      observacao: form.observacao.trim() || null,
++      observacao: obs,
+       arquivo: form.arquivo,
+     });
+-    sincronizarRascunhos();
+-    toast.success(`Retorno externo registrado e Rodada ${res.rodada.numeroRodada} conclu├¡da.`);
++    if (authStore.hasPermission('ihq:concluir')) {
++      await store.concluirExame({
++        codigoInternoIhq: codigoIhq,
++        observacaoTecnica: obs ?? obsAnterior,
++      });
++      toast.success(`Retorno registrado e IHQ ${codigoIhq} conclu├¡da.`);
++    } else {
++      toast.success('Retorno externo registrado.');
++    }
+   } catch (erro) {
+     erroAcao.value = mensagemDeErro(erro);
+     toast.error(erroAcao.value);
+   } finally {
++    sincronizarRascunhos();
+     ocupado.value = null;
+   }
+ }
+@@ -914,102 +980,87 @@ async function abrirPdf(doc: DocumentoClinico): Promise<void> {
+   }
+ }
+ 
+-async function salvarRodada(rodadaId: number): Promise<void> {
++async function concluirFluxoInterno(rodadaId: number): Promise<void> {
+   if (!bancada.value || !rascunhos[rodadaId]) return;
+   const rascunho = rascunhos[rodadaId];
++  const codigoIhq = bancada.value.exame.codigoInternoIhq;
+   erroAcao.value = null;
+-  ocupado.value = `salvar-${rodadaId}`;
+-  try {
+-    await store.atualizarRodada({
+-      codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
+-      rodadaId,
+-      blocosSelecionados: [...rascunho.blocosSelecionados],
+-      observacao: rascunho.observacao,
+-      anticorpos: rascunho.anticorpos.map((a) => ({
+-        anticorpoId: a.anticorpoId,
+-        status: a.status,
+-        observacaoTecnica: a.observacaoTecnica.trim() || null,
+-      })),
+-    });
+-    sincronizarRascunhos();
+-    toast.success('Altera├º├Áes da rodada salvas.');
+-  } catch (erro) {
+-    erroAcao.value = mensagemDeErro(erro);
++
++  if (!rascunho.blocosSelecionados.length) {
++    erroAcao.value = 'Selecione ao menos um bloco utilizado.';
+     toast.error(erroAcao.value);
+-  } finally {
+-    ocupado.value = null;
++    return;
+   }
+-}
+-
+-async function fecharRodada(rodadaId: number): Promise<void> {
+-  if (!bancada.value || !rascunhos[rodadaId]) return;
+-  const rascunho = rascunhos[rodadaId];
+-  erroAcao.value = null;
+   const pendentes = rascunho.anticorpos.filter(
+     (a) => a.status === 'SOLICITADO' || a.status === 'PENDENTE',
+   );
+   if (pendentes.length) {
+-    erroAcao.value = `Existem anticorpos pendentes na rodada: ${pendentes.map((a) => a.nome).join(', ')}.`;
++    erroAcao.value = `Defina o status t├®cnico antes de concluir: ${pendentes.map((a) => a.nome).join(', ')}.`;
+     toast.error(erroAcao.value);
+     return;
+   }
+   if (!rascunho.anticorpos.some((a) => a.status === 'EXECUTADO')) {
+-    erroAcao.value = 'A rodada exige ao menos um anticorpo com status Executado para ser conclu├¡da.';
++    erroAcao.value = 'Marque ao menos um anticorpo como Executado para concluir a IHQ.';
+     toast.error(erroAcao.value);
+     return;
+   }
++
++  const obs = rascunho.observacao.trim() || null;
+   ocupado.value = `concluir-${rodadaId}`;
+   try {
+-    // Salva altera├º├Áes locais pendentes antes de concluir a rodada.
+     await store.atualizarRodada({
+-      codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
++      codigoInternoIhq: codigoIhq,
+       rodadaId,
+       blocosSelecionados: [...rascunho.blocosSelecionados],
+-      observacao: rascunho.observacao,
++      observacao: obs,
+       anticorpos: rascunho.anticorpos.map((a) => ({
+         anticorpoId: a.anticorpoId,
+         status: a.status,
+         observacaoTecnica: a.observacaoTecnica.trim() || null,
+       })),
+     });
+-    const res = await store.concluirRodada({
+-      codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
++    await store.concluirRodada({
++      codigoInternoIhq: codigoIhq,
+       rodadaId,
+-      observacao: rascunho.observacao,
++      observacao: obs,
+     });
+-    sincronizarRascunhos();
+-    toast.success(`Rodada ${res.rodada.numeroRodada} conclu├¡da.`);
++    await store.concluirExame({
++      codigoInternoIhq: codigoIhq,
++      observacaoTecnica: obs,
++    });
++    toast.success(`IHQ ${codigoIhq} conclu├¡da.`);
+   } catch (erro) {
+     erroAcao.value = mensagemDeErro(erro);
+     toast.error(erroAcao.value);
+   } finally {
++    sincronizarRascunhos();
+     ocupado.value = null;
+   }
+ }
+ 
+-async function concluirEtapaTecnica(): Promise<void> {
++async function concluirEtapaTecnica(observacaoTecnica: string | null): Promise<void> {
+   if (!bancada.value) return;
++  const codigoIhq = bancada.value.exame.codigoInternoIhq;
+   erroAcao.value = null;
+   ocupado.value = 'conclusao-exame';
+   try {
+     await store.concluirExame({
+-      codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
+-      observacaoTecnica: observacaoTecnicaFinal.value.trim() || null,
++      codigoInternoIhq: codigoIhq,
++      observacaoTecnica,
+     });
+     sincronizarRascunhos();
+-    toast.success(`Etapa t├®cnica da IHQ ${bancada.value.exame.codigoInternoIhq} conclu├¡da.`);
++    toast.success(`IHQ ${codigoIhq} conclu├¡da.`);
+   } catch (erro) {
+     erroAcao.value = mensagemDeErro(erro);
+     toast.error(erroAcao.value);
+   } finally {
+     ocupado.value = null;
+-    confirmandoConclusao.value = false;
+   }
+ }
+ 
+ async function aposNaoConformidade(): Promise<void> {
+   ncAberta.value = false;
+-  toast.success(`IHQ ${props.numero} rejeitada/interrompida na bancada. O caso HP permanece inalterado.`);
++  toast.success(`IHQ ${props.numero} rejeitada. O caso HP permanece inalterado.`);
+   sincronizarRascunhos();
+ }
+ 
+diff --git a/frontend/src/views/ap/MacroscopiaCaso.vue b/frontend/src/views/ap/MacroscopiaCaso.vue
+index 7ea2bb1..d3ad460 100644
+--- a/frontend/src/views/ap/MacroscopiaCaso.vue
++++ b/frontend/src/views/ap/MacroscopiaCaso.vue
+@@ -8,11 +8,14 @@
+     <Alert v-else-if="erroCarga" variant="danger" title="N├úo foi poss├¡vel abrir o caso">{{ erroCarga }}</Alert>
+ 
+     <template v-else-if="bancada">
+-      <CabecalhoBancada :caso="bancada.caso" />
++      <CabecalhoBancada :caso="bancada.caso">
++        <template #acoes>
++          <Button v-if="bancada.ocorrencia && !concluido" variant="danger-outline" size="sm" @click="ncAberta = true">
++            Rejeitar exame
++          </Button>
++        </template>
++      </CabecalhoBancada>
+ 
+-      <div v-if="bancada.ocorrencia && !concluido" class="flex justify-end">
+-        <Button variant="secondary" size="sm" @click="ncAberta = true">Rejeitar exame / N├úo conformidade</Button>
+-      </div>
+       <NaoConformidadeBancada :show="ncAberta" etapa="MACROSCOPIA" :numero-interno="bancada.caso.numeroInterno" :laudo-ja-registrado="bancada.laudos.length > 0" :registrar="store.registrarNaoConformidade"
+                               @close="ncAberta = false" @registrada="aposNaoConformidade" />
+ 
+@@ -40,16 +43,13 @@
+               Corrigir laudo
+             </Button>
+             <Button v-if="cassetesImprimiveis.length > 0" variant="secondary" @click="abrirEtiquetasCassetes()">
+-              Imprimir etiquetas
++              Imprimir etiquetas dos cassetes
+             </Button>
+             <Button variant="secondary" @click="copiar">Copiar texto</Button>
+             <Button variant="secondary" @click="imprimindo = true">Imprimir/PDF</Button>
+           </div>
+         </div>
+         <pre class="mt-3 whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-4 font-sans text-sm">{{ textoLaudoVigente }}</pre>
+-        <p class="mt-2 text-xs text-gray-500">
+-          O laudo fica registrado e versionado no sistema; n├úo ├® preciso transcrev├¬-lo no AGHU.
+-        </p>
+         <HistoricoLaudoMacroscopico v-if="bancada.laudos.length > 1" class="mt-4" :versoes="bancada.laudos" />
+         <CorrecaoLaudoModal v-if="laudoVigente" :show="corrigindo" :numero-interno="bancada.caso.numeroInterno" :vigente="laudoVigente"
+                             :corrigir="store.corrigirLaudo" @close="corrigindo = false" @corrigido="aposCorrecao" />
+@@ -102,7 +102,7 @@
+ 
+         <Card>
+           <h3 class="text-lg font-bold text-gray-800">Descri├º├úo macrosc├│pica por amostra *</h3>
+-          <p class="text-sm text-gray-500">Confira o n├║mero e a descri├º├úo do AGHU de cada amostra antes de descrev├¬-la.</p>
++          <p class="mt-1 text-sm text-gray-500">Confira o n├║mero e a descri├º├úo do AGHU antes de descrever cada amostra.</p>
+           <div v-for="(amostra, indice) in bancada.amostras" :key="amostra.codigoAmostra" class="mt-4 grid gap-3 md:grid-cols-[14rem_1fr]">
+             <div class="rounded-md border border-gray-200 bg-gray-50 p-3">
+               <p class="text-lg font-bold text-gray-800">Amostra {{ amostra.numeroAmostra }}</p>
+@@ -149,13 +149,13 @@
+         />
+ 
+         <Card>
+-          <div class="flex flex-wrap items-center gap-2">
++          <div class="mb-2 flex flex-wrap items-center gap-3">
+             <h3 class="text-lg font-bold text-gray-800">Texto do laudo</h3>
+             <Button v-if="textoEditado" size="sm" variant="secondary" class="ml-auto" @click="textoEditado = false">
+               Restaurar texto gerado
+             </Button>
+           </div>
+-          <p class="text-sm text-gray-500">Gerado a partir das descri├º├Áes; ajuste-o antes de concluir, se necess├írio.</p>
++          <p class="text-sm text-gray-500">Gerado automaticamente; ajuste se necess├írio antes de concluir.</p>
+           <label for="macro-laudo" class="sr-only">Texto do laudo</label>
+           <textarea id="macro-laudo" :value="textoLaudo" rows="8" class="form-control mt-3 text-sm"
+                     @input="editarLaudo(($event.target as HTMLTextAreaElement).value)" />
+@@ -368,7 +368,11 @@ function abrirEtiquetasCassetes(codigos?: string[]): void {
+   etiquetasAbertas.value = true;
+ }
+ 
+-/** Mesmo texto que o backend grava na conclus├úo, com os cassetes (ou a justificativa) de cada amostra. */
++const pesoNormalizado = computed(() =>
++  typeof form.pesoGramas === 'number' && !Number.isNaN(form.pesoGramas) ? form.pesoGramas : null,
++);
++
++/** Mesmo texto que o backend grava na conclus├úo, incluindo os dados do material e os cassetes de cada amostra. */
+ const textoGerado = computed(() =>
+   bancada.value
+     ? textoConsolidado(
+@@ -378,6 +382,12 @@ const textoGerado = computed(() =>
+           texto: form.textos[a.codigoAmostra] ?? '',
+           clivagem: resumoClivagemAmostra(cassetesDa(a.codigoAmostra), form.justificativas[a.codigoAmostra], nomesColoracoes.value),
+         })),
++        {
++          tipoMaterial: form.tipoMaterial,
++          pesoGramas: pesoNormalizado.value,
++          medidas: form.medidas,
++          sobraEmFixador: form.sobraEmFixador,
++        },
+       )
+     : '',
+ );
+diff --git a/frontend/src/views/ap/ProcessamentoCaso.vue b/frontend/src/views/ap/ProcessamentoCaso.vue
+index 74af734..a1ec165 100644
+--- a/frontend/src/views/ap/ProcessamentoCaso.vue
++++ b/frontend/src/views/ap/ProcessamentoCaso.vue
+@@ -8,11 +8,35 @@
+     <Alert v-else-if="erroCarga" variant="danger" title="N├úo foi poss├¡vel abrir o caso">{{ erroCarga }}</Alert>
+ 
+     <template v-else-if="bancada">
+-      <CabecalhoBancada :caso="bancada.caso" />
++      <CabecalhoBancada :caso="bancada.caso">
++        <template #acoes>
++          <Button v-if="bancada.ocorrencia && !concluido" variant="danger-outline" size="sm" @click="ncAberta = true">
++            Rejeitar exame
++          </Button>
++        </template>
++        <template #rodape>
++          <dl v-if="bancada.macroscopia" class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
++            <div>
++              <dt class="form-label">Material</dt>
++              <dd>{{ bancada.macroscopia.tipoMaterial || 'N├úo informado' }}</dd>
++            </div>
++            <div>
++              <dt class="form-label">Rota sugerida</dt>
++              <dd class="font-bold">{{ rotaMacro }}</dd>
++            </div>
++            <div>
++              <dt class="form-label">Sobra em fixador</dt>
++              <dd>{{ bancada.macroscopia.sobraEmFixador === null ? 'N├úo informado' : (bancada.macroscopia.sobraEmFixador ? 'Sim' : 'N├úo') }}</dd>
++            </div>
++            <div>
++              <dt class="form-label">Macroscopia</dt>
++              <dd>{{ bancada.macroscopia.responsavel.nome }} ┬À {{ formatarDataHora(bancada.macroscopia.registradoEm) }}</dd>
++            </div>
++          </dl>
++          <p v-else class="text-xs text-gray-500">Sem registro de macroscopia conclu├¡do para este caso.</p>
++        </template>
++      </CabecalhoBancada>
+ 
+-      <div v-if="bancada.ocorrencia && !concluido" class="flex justify-end">
+-        <Button variant="secondary" size="sm" @click="ncAberta = true">Rejeitar exame / N├úo conformidade</Button>
+-      </div>
+       <NaoConformidadeBancada
+         :show="ncAberta"
+         etapa="PROCESSAMENTO"
+@@ -29,41 +53,19 @@
+ 
+       <Alert v-if="concluido && bancada.ultimaConclusao" variant="success" title="Processamento conclu├¡do">
+         {{ bancada.ultimaConclusao.responsavelFim?.nome }} ┬À {{ formatarDataHora(bancada.ultimaConclusao.concluidaEm) }}.
+-        Caso encaminhado ├á {{ ETAPAS[bancada.caso.etapaAtual ?? 'MICROSCOPIA'] ?? 'Microscopia' }}.
++        Encaminhado ├á {{ ETAPAS[bancada.caso.etapaAtual ?? 'MICROSCOPIA'] ?? 'Microscopia' }}.
+       </Alert>
+ 
+-      <!-- Dados vindos da macroscopia, somente leitura -->
+-      <Card>
+-        <h3 class="text-lg font-bold text-gray-800">Da macroscopia</h3>
+-        <dl v-if="bancada.macroscopia" class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+-          <div><dt class="form-label">Rota sugerida</dt><dd class="font-bold">{{ rotaMacro }}</dd></div>
+-          <div><dt class="form-label">Tipo de material</dt><dd>{{ bancada.macroscopia.tipoMaterial || 'N├úo informado' }}</dd></div>
+-          <div><dt class="form-label">Sobra em fixador</dt><dd>{{ bancada.macroscopia.sobraEmFixador ? 'Sim' : 'N├úo' }}</dd></div>
+-          <div>
+-            <dt class="form-label">Macroscopia</dt>
+-            <dd>{{ bancada.macroscopia.responsavel.nome }} ┬À {{ formatarDataHora(bancada.macroscopia.registradoEm) }}</dd>
+-          </div>
+-        </dl>
+-        <p v-else class="mt-2 text-sm text-gray-500">N├úo h├í registro de macroscopia conclu├¡do para este caso.</p>
+-      </Card>
+-
+-      <!-- Rota efetiva e observa├º├Áes t├®cnicas (edit├ível em andamento; somente leitura quando conclu├¡do) -->
++      <!-- Rota efetiva e observa├º├Áes t├®cnicas -->
+       <Card v-if="bancada.editavel || concluido">
+-        <div class="flex flex-wrap items-baseline justify-between gap-2">
+-          <h3 class="text-lg font-bold text-gray-800">Rota e observa├º├Áes t├®cnicas</h3>
+-          <span v-if="bancada.processamento?.atualizadoEm" class="text-xs text-gray-500">
+-            Atualizado por {{ bancada.processamento.atualizadoPor?.nome || 'T├®cnico' }} ┬À {{ formatarDataHora(bancada.processamento.atualizadoEm) }}
+-          </span>
+-        </div>
+-
+-        <form v-if="bancada.editavel" class="mt-3 space-y-3" @submit.prevent="salvarDadosBancada">
++        <div v-if="bancada.editavel" class="grid gap-4 md:grid-cols-[17rem_1fr] md:items-start">
+           <fieldset>
+             <legend class="form-label">Rota de processamento *</legend>
+             <div class="mt-1 flex flex-wrap gap-2">
+               <label
+                 v-for="opcao in OPCOES_ROTA"
+                 :key="opcao.valor"
+-                class="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-semibold"
++                class="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold"
+                 :class="
+                   rotaSelecionada === opcao.valor
+                     ? 'border-paper-primary bg-paper-primary/10 text-paper-primary-strong'
+@@ -73,6 +75,7 @@
+                 <input
+                   v-model="rotaSelecionada"
+                   type="radio"
++                  name="proc-rota"
+                   :value="opcao.valor"
+                   class="text-paper-primary focus:ring-paper-primary"
+                   :disabled="ocupado !== null"
+@@ -80,71 +83,50 @@
+                 {{ opcao.rotulo }}
+               </label>
+             </div>
+-            <p v-if="rotaAlteradaDaMacro" class="mt-1.5 text-xs font-semibold text-paper-warning-strong">
+-              Rota ajustada em rela├º├úo ├á sugerida na Macroscopia ({{ rotaMacro }}). A altera├º├úo ser├í registrada na auditoria.
+-            </p>
+           </fieldset>
+ 
+           <div>
+-            <label for="proc-observacao" class="form-label">Observa├º├Áes t├®cnicas (opcional)</label>
++            <label for="proc-observacao" class="form-label">Observa├º├Áes t├®cnicas</label>
+             <textarea
+               id="proc-observacao"
+               v-model="observacaoTecnica"
+               rows="2"
+               maxlength="2000"
+               class="form-control"
+-              placeholder="Ex.: intercorr├¬ncias no processamento, tecido calcificado, necessidade de nova inclus├úo"
++              placeholder="Ex.: tecido calcificado, descalcifica├º├úo adicional, nova inclus├úo"
+               :disabled="ocupado !== null"
+             ></textarea>
+           </div>
++        </div>
+ 
+-          <div class="flex justify-end">
+-            <Button
+-              type="submit"
+-              size="sm"
+-              variant="secondary"
+-              :loading="ocupado === 'bancada'"
+-              :disabled="ocupado !== null || !rotaSelecionada"
+-            >
+-              Salvar rota e observa├º├Áes
+-            </Button>
+-          </div>
+-        </form>
+-
+-        <dl v-else class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
++        <dl v-else class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[14rem_1fr]">
+           <div>
+-            <dt class="form-label">Rota efetiva</dt>
+-            <dd class="font-bold">
+-              {{ rotaEfetivaRotulo }}
+-              <span v-if="rotaAlteradaSalva" class="ml-1.5 text-xs font-normal text-paper-warning-strong">
+-                (ajustada em rela├º├úo ├á Macroscopia: {{ rotaMacro }})
+-              </span>
+-            </dd>
++            <dt class="form-label">Rota de processamento</dt>
++            <dd class="font-bold">{{ rotaEfetivaRotulo }}</dd>
+           </div>
+           <div>
+             <dt class="form-label">Observa├º├Áes t├®cnicas</dt>
+             <dd class="whitespace-pre-line text-gray-800">
+-              {{ bancada.processamento?.observacao || 'Nenhuma observa├º├úo registrada.' }}
++              {{ bancada.processamento?.observacao || 'ÔÇö' }}
+             </dd>
+           </div>
+         </dl>
+       </Card>
+ 
+       <Card>
+-        <div class="flex flex-wrap items-center gap-3">
+-          <!-- Totais na linha de base do t├¡tulo, ├á direita dele. -->
++        <div class="mb-2 flex flex-wrap items-center gap-3">
+           <div class="flex flex-wrap items-baseline gap-x-3">
+             <h3 class="text-lg font-bold text-gray-800">L├óminas por cassete *</h3>
+             <span class="text-sm text-gray-500" aria-live="polite">{{ totais }}</span>
+           </div>
+-          <div class="-my-0.5 ml-auto flex flex-wrap items-center gap-2">
++          <div class="ml-auto flex flex-wrap items-center gap-2">
+             <Button
+               v-if="laminasImprimiveis.length > 0"
+               size="sm"
+               variant="secondary"
+               @click="abrirEtiquetasLaminas()"
+             >
+-              <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir etiquetas
++              <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir tudo
+             </Button>
+             <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary"
+                     :loading="ocupado === 'sugeridas'" @click="gerarSugeridas">
+@@ -153,11 +135,10 @@
+           </div>
+         </div>
+         <p class="text-sm text-gray-500">
+-          Sugest├úo: uma H&amp;E por cassete e uma l├ómina a mais para cada colora├º├úo especial anotada na macro.
++          Padr├úo: 1 H&amp;E por cassete + 1 l├ómina por colora├º├úo especial.
+         </p>
+         <Alert v-if="!bancada.cassetes.length" variant="warning" class="mt-3">
+-          O caso n├úo tem cassetes registrados na Macroscopia, ent├úo n├úo h├í l├óminas a gerar e o processamento n├úo pode ser conclu├¡do.
+-          Confira o registro da macroscopia do caso.
++          Nenhum cassete registrado na Macroscopia para este caso.
+         </Alert>
+ 
+         <section v-for="cassete in bancada.cassetes" :key="cassete.codigo" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
+@@ -167,7 +148,7 @@
+             <span class="text-sm text-gray-600">{{ amostraDe(cassete.codigoAmostra) }}</span>
+             <span v-if="textoFragmentos(cassete)" class="text-xs text-gray-500">{{ textoFragmentos(cassete) }}</span>
+             <span v-if="cassete.coloracoesEspeciais.length" class="text-xs font-bold text-paper-primary-strong">
+-              Macro pediu: {{ cassete.coloracoesEspeciais.map(nomeColoracao).join(', ') }}
++              Solicitado: {{ cassete.coloracoesEspeciais.map(nomeColoracao).join(', ') }}
+             </span>
+           </div>
+ 
+@@ -263,7 +244,7 @@ const assumindo = ref(false);
+ const ncAberta = ref(false);
+ const etiquetasAbertas = ref(false);
+ const selecaoEtiquetas = ref<string[] | null>(null);
+-/** Opera├º├úo em andamento: `sugeridas`, `bancada`, `conclusao` ou o c├│digo do cassete/l├ómina. */
++/** Opera├º├úo em andamento: `sugeridas`, `conclusao` ou o c├│digo do cassete/l├ómina. */
+ const ocupado = ref<string | null>(null);
+ /** Depois da 1┬¬ tentativa de concluir, os cassetes sem l├ómina ficam destacados. */
+ const tentouConcluir = ref(false);
+@@ -297,15 +278,6 @@ const rotaEfetivaRotulo = computed(() => {
+   const valor = bancada.value?.processamento?.rota ?? bancada.value?.macroscopia?.rotaProcessamento;
+   return valor ? ROTULOS_ROTA[valor] : 'N├úo informada';
+ });
+-const rotaAlteradaDaMacro = computed(() => {
+-  const sugerida = bancada.value?.macroscopia?.rotaProcessamento;
+-  return Boolean(sugerida && rotaSelecionada.value && rotaSelecionada.value !== sugerida);
+-});
+-const rotaAlteradaSalva = computed(() => {
+-  const sugerida = bancada.value?.macroscopia?.rotaProcessamento;
+-  const efetiva = bancada.value?.processamento?.rota;
+-  return Boolean(sugerida && efetiva && efetiva !== sugerida);
+-});
+ const totais = computed(() => {
+   const laminas = bancada.value?.laminas.length ?? 0;
+   const cassetes = bancada.value?.cassetes.length ?? 0;
+@@ -412,29 +384,6 @@ function remover(codigo: string): void {
+   void executar(codigo, () => store.removerLamina(props.numero, codigo));
+ }
+ 
+-async function salvarDadosBancada(): Promise<void> {
+-  if (!rotaSelecionada.value) {
+-    erroAcao.value = 'Selecione a rota de processamento antes de salvar.';
+-    return;
+-  }
+-  ocupado.value = 'bancada';
+-  erroAcao.value = null;
+-  try {
+-    await store.salvarBancada({
+-      numeroInterno: props.numero,
+-      rota: rotaSelecionada.value,
+-      observacao: observacaoTecnica.value.trim() || null,
+-    });
+-    sincronizarFormulario();
+-    toast.success('Rota e observa├º├Áes t├®cnicas salvas.');
+-  } catch (erro) {
+-    erroAcao.value = mensagemDeErro(erro);
+-    toast.error(erroAcao.value);
+-  } finally {
+-    ocupado.value = null;
+-  }
+-}
+-
+ /** O servidor ├® a refer├¬ncia; a checagem local s├│ destaca os cassetes sem l├ómina. */
+ async function concluir(): Promise<void> {
+   tentouConcluir.value = true;
+@@ -456,7 +405,7 @@ async function concluir(): Promise<void> {
+       observacao: observacaoTecnica.value.trim() || null,
+     });
+     sincronizarFormulario();
+-    toast.success(`Processamento do caso ${props.numero} conclu├¡do. Encaminhado ├á Microscopia.`);
++    toast.success(`Processamento de ${props.numero} conclu├¡do. Encaminhado ├á Microscopia.`);
+   } catch (erro) {
+     erroAcao.value = mensagemDeErro(erro);
+   } finally {
+@@ -468,8 +417,8 @@ async function aposNaoConformidade(resultado: ResultadoNaoConformidadeProcessame
+   ncAberta.value = false;
+   toast.success(
+     resultado.desfecho === 'RETORNO_MACROSCOPIA'
+-      ? `Caso ${props.numero} retornado ├á Macroscopia por erro.`
+-      : `Exame ${props.numero} rejeitado na etapa de Processamento.`,
++      ? `Caso ${props.numero} devolvido ├á Macroscopia.`
++      : `Exame ${props.numero} rejeitado no Processamento.`,
+   );
+   await recarregar();
+ }
+diff --git a/src/controllers/macroscopia_controller.py b/src/controllers/macroscopia_controller.py
+index e120a15..c3c259d 100644
+--- a/src/controllers/macroscopia_controller.py
++++ b/src/controllers/macroscopia_controller.py
+@@ -300,7 +300,13 @@ class MacroscopiaController(EtapaSetorController):
+         responsavel = responsavel_autenticado(usuario)
+         nomes_coloracoes = await self._nomes_coloracoes()
+         laudo = (entrada.get("textoLaudo") or "").strip() or texto_consolidado(
+-            numero, dados["descricoesAmostras"], nomes_coloracoes=nomes_coloracoes
++            numero,
++            dados["descricoesAmostras"],
++            nomes_coloracoes=nomes_coloracoes,
++            tipo_material=dados.get("tipoMaterial"),
++            peso_gramas=dados.get("pesoGramas"),
++            medidas=dados.get("medidas"),
++            sobra_em_fixador=dados.get("sobraEmFixador"),
+         )
+         if tem_lacuna_pendente(laudo):
+             raise HTTPException(status_code=422, detail="Preencha as lacunas da m├íscara no texto do laudo.")
+diff --git a/src/controllers/processamento_controller.py b/src/controllers/processamento_controller.py
+index 492be19..9f6914b 100644
+--- a/src/controllers/processamento_controller.py
++++ b/src/controllers/processamento_controller.py
+@@ -179,12 +179,31 @@ class ProcessamentoController(EtapaSetorController):
+             raise HTTPException(status_code=409, detail=f"Assuma o caso {numero} na bancada antes de registrar o processamento.")
+         return ocorrencia
+ 
++    @staticmethod
++    def _proxima_sequencia_ativa(cassete_codigo: str, todas: list[dict[str, Any]]) -> int:
++        """Menor inteiro positivo livre entre as l├óminas ativas do cassete (sem pular removidas)."""
++        ocupadas: set[int] = set()
++        for item in todas:
++            if item.get("codigoCassete") != cassete_codigo or item.get("removidoEm"):
++                continue
++            seq = item.get("sequencia")
++            if isinstance(seq, int) and seq > 0:
++                ocupadas.add(seq)
++            else:
++                partes = str(item.get("rotulo") or "").rsplit(".", 1)
++                if len(partes) == 2 and partes[1].isdigit():
++                    ocupadas.add(int(partes[1]))
++        sequencia = 1
++        while sequencia in ocupadas:
++            sequencia += 1
++        return sequencia
++
+     async def _nova_lamina(
+         self, numero: str, cassete: dict[str, Any], coloracao: str, ocorrencia: dict[str, Any],
+         responsavel: dict[str, str], agora: str, todas: list[dict[str, Any]],
+     ) -> dict[str, Any]:
+-        """Cria a l├ómina sob o cassete; a sequ├¬ncia no cassete nunca ├® reaproveitada."""
+-        sequencia = 1 + sum(1 for item in todas if item["codigoCassete"] == cassete["codigo"])
++        """Cria a l├ómina sob o cassete: `codigo` (-L{n}) nunca ├® reutilizado; `rotulo` usa o menor ├¡ndice ativo livre."""
++        sequencia = self._proxima_sequencia_ativa(cassete["codigo"], todas)
+         criada = await self.laminas.criar_lamina(numero, await self.laminas.proximo_codigo_lamina(numero), cassete["codigo"], {
+             "tipoItem": "LAMINA",
+             "rotulo": rotulo_lamina(cassete["rotulo"], sequencia),
+diff --git a/src/helpers/laudo_macroscopia_helper.py b/src/helpers/laudo_macroscopia_helper.py
+index a8d87ef..f3c0c61 100644
+--- a/src/helpers/laudo_macroscopia_helper.py
++++ b/src/helpers/laudo_macroscopia_helper.py
+@@ -14,22 +14,74 @@ def rotulo_amostra(amostra: dict[str, Any]) -> str:
+     return f"Amostra {amostra['numeroAmostra']}" + (f" ({descricao})" if descricao else "")
+ 
+ 
++def _formatar_peso(peso: float | int) -> str:
++    if isinstance(peso, float) and peso.is_integer():
++        return str(int(peso))
++    return str(peso)
++
++
++def _formatar_bloco_material(
++    *,
++    tipo_material: str | None = None,
++    peso_gramas: float | int | None = None,
++    medidas: str | None = None,
++    sobra_em_fixador: bool | None = None,
++) -> str | None:
++    linhas: list[str] = []
++    tipo = (tipo_material or "").strip().rstrip(".")
++    if tipo:
++        linhas.append(f"Material: {tipo}.")
++
++    partes_fisicas: list[str] = []
++    if peso_gramas is not None and not isinstance(peso_gramas, bool):
++        partes_fisicas.append(f"Peso: {_formatar_peso(peso_gramas)} g")
++    med = (medidas or "").strip().rstrip(".")
++    if med:
++        partes_fisicas.append(f"Medidas: {med}")
++    if partes_fisicas:
++        linhas.append(f"{' ┬À '.join(partes_fisicas)}.")
++
++    if sobra_em_fixador is not None:
++        linhas.append(f"Sobra em fixador: {'Sim' if sobra_em_fixador else 'N├úo'}.")
++    return "\n".join(linhas) if linhas else None
++
++
+ def texto_consolidado(
+     numero_interno: str,
+     descricoes: list[dict[str, Any]],
+     nomes_coloracoes: dict[str, str] | None = None,
++    *,
++    tipo_material: str | None = None,
++    peso_gramas: float | int | None = None,
++    medidas: str | None = None,
++    sobra_em_fixador: bool | None = None,
++    material: dict[str, Any] | None = None,
+ ) -> str:
+-    """N├║mero interno no topo e um par├ígrafo por amostra (guardado no sistema, decis├úo D1 de 08/12).
+-
+-    Com a clivagem registrada, cada par├ígrafo termina com os cassetes da amostra (ou a justificativa).
+-    """
++    """N├║mero interno no topo, resumo objetivo do material preenchido e um par├ígrafo por amostra."""
++    if material is not None:
++        tipo_material = tipo_material if tipo_material is not None else material.get("tipoMaterial")
++        peso_gramas = peso_gramas if peso_gramas is not None else material.get("pesoGramas")
++        medidas = medidas if medidas is not None else material.get("medidas")
++        sobra_em_fixador = (
++            sobra_em_fixador if sobra_em_fixador is not None else material.get("sobraEmFixador")
++        )
++    bloco_material = _formatar_bloco_material(
++        tipo_material=tipo_material,
++        peso_gramas=peso_gramas,
++        medidas=medidas,
++        sobra_em_fixador=sobra_em_fixador,
++    )
+     paragrafos = []
+     for item in descricoes:
+         paragrafo = f"{rotulo_amostra(item)}: {(item.get('texto') or '').strip()}"
+         if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
+             paragrafo += f"\n{clivagem}"
+         paragrafos.append(paragrafo)
+-    return "\n\n".join([numero_interno, *paragrafos])
++    blocos = [numero_interno]
++    if bloco_material:
++        blocos.append(bloco_material)
++    blocos.extend(paragrafos)
++    return "\n\n".join(blocos)
+ 
+ 
+ def _sim_nao(valor: bool | None) -> str:
+@@ -43,30 +95,40 @@ def registro_etapa(
+ ) -> dict[str, Any]:
+     """Converte um registro conclu├¡do no formato `RegistroEtapa` j├í exibido pelo detalhe do caso.
+ 
+-    `texto_laudo` ├® a vers├úo mais recente do laudo ligada ao registro (add-macroscopy-report).
++    Quando `texto_efetivo` est├í preenchido, mant├®m em `campos` apenas os metadados estruturados,
++    evitando repetir descri├º├Áes e clivagem por amostra que j├í constam no laudo macrosc├│pico.
+     """
++    texto_efetivo = texto_laudo if texto_laudo is not None else registro.get("descricaoMacroscopica")
+     campos = [
+         {"rotulo": "Tipo de material", "valor": registro.get("tipoMaterial") or "N├úo informado"},
+-        {"rotulo": "Sobra em fixador", "valor": _sim_nao(registro.get("sobraEmFixador"))},
+-        {"rotulo": "Rota de processamento", "valor": ROTULOS_ROTA.get(registro.get("rotaProcessamento") or "", "N├úo informada")},
+     ]
+     if registro.get("pesoGramas") is not None:
+         campos.append({"rotulo": "Peso", "valor": f"{registro['pesoGramas']:g} g"})
+     if registro.get("medidas"):
+         campos.append({"rotulo": "Medidas", "valor": registro["medidas"]})
++    campos.extend(
++        [
++            {"rotulo": "Sobra em fixador", "valor": _sim_nao(registro.get("sobraEmFixador"))},
++            {
++                "rotulo": "Rota de processamento",
++                "valor": ROTULOS_ROTA.get(registro.get("rotaProcessamento") or "", "N├úo informada"),
++            },
++        ]
++    )
+     amostras = registro.get("descricoesAmostras", [])
+     cassetes = [cassete for item in amostras for cassete in item.get("cassetes") or []]
+     if cassetes:
+         campos.append({"rotulo": "Clivagem", "valor": totais_clivagem(cassetes)})
+-    for item in amostras:
+-        campos.append({"rotulo": rotulo_amostra(item), "valor": (item.get("texto") or "").strip()})
+-        if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
+-            campos.append({"rotulo": f"Clivagem da amostra {item['numeroAmostra']}", "valor": clivagem})
++    if not (texto_efetivo or "").strip():
++        for item in amostras:
++            campos.append({"rotulo": rotulo_amostra(item), "valor": (item.get("texto") or "").strip()})
++            if clivagem := resumo_clivagem_amostra(item, nomes_coloracoes):
++                campos.append({"rotulo": f"Clivagem da amostra {item['numeroAmostra']}", "valor": clivagem})
+     return {
+         "etapa": "MACROSCOPIA",
+         "titulo": "Descri├º├úo macrosc├│pica",
+         "campos": campos,
+-        "texto": texto_laudo if texto_laudo is not None else registro.get("descricaoMacroscopica"),
++        "texto": texto_efetivo,
+         "responsavel": registro.get("responsavel"),
+         "registradoEm": registro.get("registradoEm"),
+         "registroMacroscopiaId": registro["id"],
+diff --git a/tests/test_catalogos_tecnicos.py b/tests/test_catalogos_tecnicos.py
+index be34c91..86578d5 100644
+--- a/tests/test_catalogos_tecnicos.py
++++ b/tests/test_catalogos_tecnicos.py
+@@ -674,8 +674,8 @@ def test_coloracao_customizada_uso_imediato_e_preservacao_historica_macro_e_proc
+     registro_macro = next(
+         r for r in caso_final["registros"] if r["etapa"] == "MACROSCOPIA"
+     )
+-    valores_macro = " ".join(campo["valor"] for campo in registro_macro["campos"])
+-    assert "Orce├¡na" in valores_macro
++    assert "Orce├¡na" in (registro_macro["texto"] or "")
++    assert not any(campo["rotulo"].startswith("Amostra ") for campo in registro_macro["campos"])
+ 
+     registro_proc = next(
+         r for r in caso_final["registros"] if r["etapa"] == "PROCESSAMENTO"
+diff --git a/tests/test_fluxo_feliz_macroscopia.py b/tests/test_fluxo_feliz_macroscopia.py
+index befd222..0abe440 100644
+--- a/tests/test_fluxo_feliz_macroscopia.py
++++ b/tests/test_fluxo_feliz_macroscopia.py
+@@ -97,7 +97,11 @@ def test_fluxo_feliz_hp_urgente_da_recepcao_a_fila_da_microscopia(client):
+     # RF014/RF016: a conclus├úo grava o laudo com o n├║mero interno no topo, pronto para copiar.
+     concluida = macroscopia_completa(client, numero, descricoesAmostras=descricoes)
+     laudo = concluida["registro"]["descricaoMacroscopica"]
+-    assert laudo.startswith(f"{numero}\n\nAmostra 2") and "1,0 x 0,5 cm" in laudo and "{{" not in laudo
++    assert (
++        laudo.startswith(f"{numero}\n\nMaterial: Pele.\nSobra em fixador: N├úo.\n\nAmostra 2")
++        and "1,0 x 0,5 cm" in laudo
++        and "{{" not in laudo
++    )
+     assert concluida["caso"]["status"] == "EM_PROCESSAMENTO"
+ 
+     # RF010: sai da fila da macro e entra no topo da fila do Processamento.
+diff --git a/tests/test_macroscopia_api.py b/tests/test_macroscopia_api.py
+index c21aa97..682d8d5 100644
+--- a/tests/test_macroscopia_api.py
++++ b/tests/test_macroscopia_api.py
+@@ -407,11 +407,17 @@ def test_conclusao_indica_amostra_sem_descricao_e_mantem_caso_na_macroscopia(cli
+ 
+ def test_conclusao_grava_laudo_encaminha_ao_processamento_e_audita(client):
+     numero = clivado(client)
+-    resposta = client.post(CONCLUSAO, headers=token(client, "residente"), json=formulario(numero))
++    resposta = client.post(
++        CONCLUSAO,
++        headers=token(client, "residente"),
++        json=formulario(numero, pesoGramas=12.0, medidas="2,0 x 1,0 x 0,5 cm"),
++    )
+     assert resposta.status_code == 200, resposta.text
+     corpo = resposta.json()
+     laudo = corpo["registro"]["descricaoMacroscopica"]
+-    assert laudo.startswith(f"{numero}\n\nAmostra 2")
++    assert laudo.startswith(
++        f"{numero}\n\nMaterial: Pele.\nPeso: 12 g ┬À Medidas: 2,0 x 1,0 x 0,5 cm.\nSobra em fixador: N├úo.\n\nAmostra 2"
++    )
+     assert "Fragmento elipsoide" in laudo and "Amostra 3" in laudo
+     assert corpo["registro"]["situacao"] == "CONCLUIDO" and corpo["editavel"] is False
+     assert corpo["caso"]["etapaAtual"] == "PROCESSAMENTO" and corpo["caso"]["status"] == "EM_PROCESSAMENTO"
+@@ -422,13 +428,41 @@ def test_conclusao_grava_laudo_encaminha_ao_processamento_e_audita(client):
+     assert len(eventos(caso, "MACROSCOPIA_CONCLUIDA")) == 1
+     registro = next(item for item in caso["registros"] if item["etapa"] == "MACROSCOPIA")
+     assert registro["texto"] == laudo and registro["responsavel"]["login"] == "residente"
+-    assert any(campo["rotulo"].startswith("Amostra 3") for campo in registro["campos"])
++    rotulos_campos = [campo["rotulo"] for campo in registro["campos"]]
++    assert rotulos_campos == [
++        "Tipo de material",
++        "Peso",
++        "Medidas",
++        "Sobra em fixador",
++        "Rota de processamento",
++        "Clivagem",
++    ]
++    assert not any(rotulo.startswith("Amostra ") for rotulo in rotulos_campos)
+     fila = client.get(FILA, headers=token(client, "macroscopia")).json()
+     assert numero not in [item["numeroInterno"] for item in fila]
+     auditoria = client.get("/api/ap/auditoria", headers=token(client, "admin")).json()
+     assert any(item["acao"] == "MACROSCOPIA_CONCLUIDA" and item["recurso"] == f"caso_ap:{numero}" for item in auditoria)
+ 
+ 
++def test_registro_etapa_inclui_amostras_em_campos_apenas_como_fallback_sem_laudo():
++    from src.helpers.laudo_macroscopia_helper import registro_etapa
++
++    reg = {
++        "id": 99,
++        "tipoMaterial": "Pele",
++        "sobraEmFixador": True,
++        "rotaProcessamento": "HISTOTECNICO",
++        "descricoesAmostras": [
++            {"numeroAmostra": "1", "descricaoMaterial": "DORSO", "texto": "Fragmento pardo.", "cassetes": []}
++        ],
++        "descricaoMacroscopica": "",
++        "responsavel": {"login": "residente", "nome": "Residente"},
++        "registradoEm": "2026-12-22T10:00:00Z",
++    }
++    projetado = registro_etapa(reg, texto_laudo="")
++    assert any(c["rotulo"] == "Amostra 1 (DORSO)" for c in projetado["campos"])
++
++
+ def test_texto_ajustado_pelo_responsavel_e_gravado_como_confirmado(client):
+     numero = clivado(client)
+     texto = f"{numero}\n\nTexto revisado pelo staff antes de copiar para o AGHU."
+diff --git a/tests/test_processamento_api.py b/tests/test_processamento_api.py
+index e78b5f4..cf1c401 100644
+--- a/tests/test_processamento_api.py
++++ b/tests/test_processamento_api.py
+@@ -164,7 +164,7 @@ def test_lamina_avulsa_remocao_logica_e_validacoes(client):
+     removida = client.delete(LAMINAS, headers=cabecalho, params={"numero": numero, "codigo": lamina["codigo"]})
+     assert removida.status_code == 200 and removida.json()["laminas"] == []
+     nova = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "HE"}).json()
+-    assert nova["laminas"][0]["rotulo"] == "A.2" and nova["laminas"][0]["codigo"] != lamina["codigo"]
++    assert nova["laminas"][0]["rotulo"] == "A.1" and nova["laminas"][0]["codigo"] != lamina["codigo"]
+     caso = client.get(f"/api/ap/casos/{numero}", headers=cabecalho).json()
+     assert lamina["codigo"] not in str(caso["materiais"])
+ 
+@@ -174,6 +174,37 @@ def test_lamina_avulsa_remocao_logica_e_validacoes(client):
+     assert alheio.status_code == 422
+ 
+ 
++def test_numeracao_laminas_nao_pula_removidas_mas_preserva_pk_codigo_unico(client):
++    """Regress├úo: apagar 6 l├óminas e criar uma nova deve gerar r├│tulo A.1 (ou A.2 se A.1 ativa) com c├│digo -L7."""
++    numero = assumido(client)
++    cabecalho = token(client, "processamento")
++    a = next(item for item in bancada(client, numero)["cassetes"] if item["rotulo"] == "A")
++
++    codigos_criados = []
++    for _ in range(6):
++        resp = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "HE"})
++        assert resp.status_code == 200
++        codigos_criados.append(resp.json()["laminas"][-1]["codigo"])
++    assert codigos_criados == [f"{numero}-L{i}" for i in range(1, 7)]
++
++    # Apaga todas as 6 l├óminas -> pr├│xima l├ómina recebe r├│tulo A.1 e c├│digo -L7 (sem colidir com removidas).
++    for codigo in codigos_criados:
++        assert client.delete(LAMINAS, headers=cabecalho, params={"numero": numero, "codigo": codigo}).status_code == 200
++    setima = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "HE"}).json()["laminas"]
++    assert [(item["codigo"], item["rotulo"]) for item in setima] == [(f"{numero}-L7", "A.1")]
++
++    # Mantendo A.1 (-L7) ativa, cria e apaga A.2 (-L8) -> pr├│xima l├ómina recebe A.2 com c├│digo -L9.
++    oitava = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "PAS"}).json()["laminas"]
++    codigo_l8 = next(item["codigo"] for item in oitava if item["rotulo"] == "A.2")
++    assert codigo_l8 == f"{numero}-L8"
++    assert client.delete(LAMINAS, headers=cabecalho, params={"numero": numero, "codigo": codigo_l8}).status_code == 200
++    nona = client.post(LAMINAS, headers=cabecalho, json={"numeroInterno": numero, "codigoCassete": a["codigo"], "coloracao": "GIEMSA"}).json()["laminas"]
++    assert [(item["codigo"], item["rotulo"], item["coloracao"]) for item in nona] == [
++        (f"{numero}-L7", "A.1", "HE"),
++        (f"{numero}-L9", "A.2", "GIEMSA"),
++    ]
++
++
+ # --- Conclus├úo ---------------------------------------------------------------------------
+ 
+ def test_conclusao_exige_lamina_em_todo_cassete(client):

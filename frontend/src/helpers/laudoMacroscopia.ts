@@ -49,14 +49,43 @@ export function totaisClivagem(cassetes: Pick<CasseteResumo, 'quantidadeFragment
   return `${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''} · ${fragmentos}`;
 }
 
-/** Número interno no topo e um parágrafo por amostra (laudo guardado no sistema, decisão D1 de 08/12), com a clivagem ao fim. */
+export interface MaterialLaudoMacroscopia {
+  tipoMaterial?: string | null;
+  pesoGramas?: number | null;
+  medidas?: string | null;
+  sobraEmFixador?: boolean | null;
+}
+
+function formatarBlocoMaterial(material?: MaterialLaudoMacroscopia): string | null {
+  if (!material) return null;
+  const linhas: string[] = [];
+  const tipo = (material.tipoMaterial ?? '').trim().replace(/\.+$/, '');
+  if (tipo) linhas.push(`Material: ${tipo}.`);
+
+  const partesFisicas: string[] = [];
+  if (typeof material.pesoGramas === 'number' && !Number.isNaN(material.pesoGramas)) {
+    partesFisicas.push(`Peso: ${material.pesoGramas} g`);
+  }
+  const medidas = (material.medidas ?? '').trim().replace(/\.+$/, '');
+  if (medidas) partesFisicas.push(`Medidas: ${medidas}`);
+  if (partesFisicas.length) linhas.push(`${partesFisicas.join(' · ')}.`);
+
+  if (material.sobraEmFixador !== null && material.sobraEmFixador !== undefined) {
+    linhas.push(`Sobra em fixador: ${material.sobraEmFixador ? 'Sim' : 'Não'}.`);
+  }
+  return linhas.length ? linhas.join('\n') : null;
+}
+
+/** Número interno no topo, bloco opcional de dados do material e um parágrafo por amostra com a clivagem ao fim. */
 export function textoConsolidado(
   numeroInterno: string,
   descricoes: (AmostraMacroscopia & { texto: string; clivagem?: string | null })[],
+  material?: MaterialLaudoMacroscopia,
 ): string {
+  const blocoMaterial = formatarBlocoMaterial(material);
   const paragrafos = descricoes.map((item) => {
     const paragrafo = `${rotuloAmostra(item)}: ${item.texto.trim()}`;
     return item.clivagem ? `${paragrafo}\n${item.clivagem}` : paragrafo;
   });
-  return [numeroInterno, ...paragrafos].join('\n\n');
+  return [numeroInterno, ...(blocoMaterial ? [blocoMaterial] : []), ...paragrafos].join('\n\n');
 }
