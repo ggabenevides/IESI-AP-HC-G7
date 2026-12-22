@@ -62,6 +62,15 @@ STATUS_ANTICORPO_PENDENTES_CONCLUSAO = ("SOLICITADO", "PENDENTE")
 
 TIPOS_BLOCO_IHQ = ("BLOCO", "CELL_BLOCK")
 
+# Lista provisória de motivos de não conformidade/rejeição na bancada de IHQ (IHQ-0007; HC 21/12).
+MOTIVOS_NC_IHQ: dict[str, str] = {
+    "MATERIAL_INSUFICIENTE": "Material insuficiente / bloco esgotado",
+    "BLOCO_NAO_LOCALIZADO": "Bloco não localizado ou divergente",
+    "FALHA_CONTROLE_TECNICO": "Falha de controle técnico",
+    "REACAO_INCONCLUSIVA": "Reação inconclusiva",
+    "OUTROS": "Outros",
+}
+
 
 def _via_rodada(rodada: Mapping[str, Any]) -> str:
     """Lê `viaExecucao` ou `via_execucao` normalizado em caixa alta."""

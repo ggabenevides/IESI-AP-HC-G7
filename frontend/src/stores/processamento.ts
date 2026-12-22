@@ -7,8 +7,10 @@ import type {
   ConcluirProcessamentoInput,
   ItemFilaMacroscopia,
   LaminasProcessamento,
+  NaoConformidadeProcessamentoInput,
   NovaLaminaInput,
   ResultadoChegadaMacroscopia,
+  ResultadoNaoConformidadeProcessamento,
   SalvarBancadaProcessamentoInput,
   SituacaoFilaMacroscopia,
 } from '../types/ap';
@@ -74,8 +76,15 @@ export const useProcessamentoStore = defineStore('processamento', () => {
     return bancada.value;
   }
 
+  async function registrarNaoConformidade(
+    input: NaoConformidadeProcessamentoInput,
+  ): Promise<ResultadoNaoConformidadeProcessamento> {
+    return processamentoService.registrarNaoConformidade(input, responsavel.value);
+  }
+
   return {
     fila, situacao, carregando, carregarFila, registrarChegada,
     bancada, abrirBancada, salvarBancada, gerarLaminasSugeridas, criarLamina, removerLamina, concluir,
+    registrarNaoConformidade,
   };
 });

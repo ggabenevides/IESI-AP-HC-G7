@@ -173,5 +173,15 @@ class IhqProviderInterface(ABC):
         """Atualiza `ap_exames_ihq.status` (e payload) na sessão corrente; condicional se `status_esperado` vier."""
 
     @abstractmethod
+    async def registrar_impedimento_exame(
+        self,
+        codigo_interno_ihq: str,
+        impedimento: dict[str, Any],
+        *,
+        status_esperado: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Encerra a IHQ (`CANCELADA`) gravando metadados `impedimento` no payload sem tocar no HP."""
+
+    @abstractmethod
     async def sincronizar_ihqs_legadas(self) -> int:
         """Garante catálogos provisórios e normaliza idempotentemente as 3 IHQs da demo em dev/test."""

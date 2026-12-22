@@ -27,6 +27,7 @@ from ..schemas.macroscopia import RegistrarChegadaInput
 from ..schemas.processamento import (
     CasoProcessamentoInput,
     ConcluirProcessamentoInput,
+    NaoConformidadeProcessamentoInput,
     NovaLaminaInput,
     SalvarBancadaProcessamentoInput,
 )
@@ -159,6 +160,22 @@ async def concluir(
     try:
         return await deps.controller.concluir(
             entrada.model_dump(by_alias=True, exclude_unset=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
+
+
+@router.post("/nao-conformidades")
+async def registrar_nao_conformidade(
+    entrada: NaoConformidadeProcessamentoInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.PROCESSAMENTO_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Registra não conformidade no Processamento: retorno por erro à Macroscopia ou rejeição do exame."""
+    try:
+        return await deps.controller.registrar_nao_conformidade(
+            entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
         )
     except IntegrityError as erro:
         await _conflito_integridade(deps.session, erro)

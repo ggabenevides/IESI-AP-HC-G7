@@ -165,6 +165,8 @@ export const processamentoServiceHttp: ProcessamentoService = {
     requisicao(() =>
       api.post('/api/ap/processamento/conclusao', typeof input === 'string' ? { numeroInterno: input } : input),
     ),
+  registrarNaoConformidade: (input) =>
+    requisicao(() => api.post('/api/ap/processamento/nao-conformidades', input)),
 };
 
 /** Cadastro de máscaras (`mascaras:gerenciar`) e máscaras ativas da bancada (`macroscopia:registrar`). */
@@ -208,6 +210,7 @@ export const ihqServiceHttp: IhqService = {
   atualizarRodada: (input) => requisicao(() => api.put('/api/ap/ihq/rodadas', input)),
   concluirRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/conclusao', input)),
   concluirExame: (input) => requisicao(() => api.post('/api/ap/ihq/conclusao', input)),
+  registrarNaoConformidade: (input) => requisicao(() => api.post('/api/ap/ihq/nao-conformidades', input)),
 };
 
 /** Gestão administrativa (`ihq:gerenciar_catalogos`) e leitura ativa de colorações pelas bancadas. */

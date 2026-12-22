@@ -287,15 +287,38 @@ export const MOTIVOS_NC_BANCADA: TipoNaoConformidadeCodigo[] = [
   'OUTROS',
 ];
 
+/** Motivos provisórios de não conformidade/rejeição no Processamento Técnico (PT-0006). */
+export const MOTIVOS_NC_PROCESSAMENTO: Record<string, string> = {
+  DIVERGENCIA_CASSETES: 'Divergência na quantidade de cassetes',
+  CASSETE_SEM_IDENTIFICACAO: 'Cassete sem identificação ou divergente',
+  BLOCO_INSUFICIENTE_DANIFICADO: 'Bloco/tecido insuficiente ou danificado',
+  LAMINA_INVIAVEL: 'Lâmina inviável para análise',
+  OUTROS: 'Outros',
+};
+
+/** Motivos provisórios de não conformidade/rejeição na bancada de IHQ (IHQ-0007). */
+export const MOTIVOS_NC_IHQ: Record<string, string> = {
+  MATERIAL_INSUFICIENTE: 'Material insuficiente / bloco esgotado',
+  BLOCO_NAO_LOCALIZADO: 'Bloco não localizado ou divergente',
+  FALHA_CONTROLE_TECNICO: 'Falha de controle técnico',
+  REACAO_INCONCLUSIVA: 'Reação inconclusiva',
+  OUTROS: 'Outros',
+};
+
 /** Solução sugerida para tipos de não conformidade que a têm no formulário do setor. */
 export const SOLUCOES_NAO_CONFORMIDADE: Partial<Record<TipoNaoConformidadeCodigo, string>> = {
   SOLICITACOES_DUPLICADAS: 'Unir os diversos materiais em única solicitação.',
 };
 
 /** Texto do tipo de uma não conformidade, com o texto informado quando é "Outros". */
-export function rotuloNaoConformidade(nc: { tipo: TipoNaoConformidadeCodigo; descricao?: string }): string {
+export function rotuloNaoConformidade(nc: { tipo: string; descricao?: string }): string {
   if (nc.tipo === 'OUTROS' && nc.descricao?.trim()) return `Outros: ${nc.descricao.trim()}`;
-  return TIPOS_NAO_CONFORMIDADE[nc.tipo] ?? nc.tipo;
+  return (
+    TIPOS_NAO_CONFORMIDADE[nc.tipo as TipoNaoConformidadeCodigo] ??
+    MOTIVOS_NC_PROCESSAMENTO[nc.tipo] ??
+    MOTIVOS_NC_IHQ[nc.tipo] ??
+    nc.tipo
+  );
 }
 
 /** Rótulos do status da não conformidade. */

@@ -11,9 +11,9 @@
       <CabecalhoBancada :caso="bancada.caso" />
 
       <div v-if="bancada.ocorrencia && !concluido" class="flex justify-end">
-        <Button variant="secondary" size="sm" @click="ncAberta = true">Não conformidade</Button>
+        <Button variant="secondary" size="sm" @click="ncAberta = true">Rejeitar exame / Não conformidade</Button>
       </div>
-      <NaoConformidadeBancada :show="ncAberta" :numero-interno="bancada.caso.numeroInterno" :laudo-ja-registrado="bancada.laudos.length > 0" :registrar="store.registrarNaoConformidade"
+      <NaoConformidadeBancada :show="ncAberta" etapa="MACROSCOPIA" :numero-interno="bancada.caso.numeroInterno" :laudo-ja-registrado="bancada.laudos.length > 0" :registrar="store.registrarNaoConformidade"
                               @close="ncAberta = false" @registrada="aposNaoConformidade" />
 
       <Alert v-if="conflito" variant="warning" title="Alterado por outro usuário">
@@ -215,7 +215,7 @@ import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
 import ClivagemMacroscopia from '../../components/ap/macroscopia/ClivagemMacroscopia.vue';
-import NaoConformidadeBancada from '../../components/ap/macroscopia/NaoConformidadeBancada.vue';
+import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
 import CorrecaoLaudoModal from '../../components/ap/laudo/CorrecaoLaudoModal.vue';
 import AplicarMascaraModal from '../../components/ap/macroscopia/AplicarMascaraModal.vue';
 import { temLacunaPendente } from '../../helpers/mascaras';

@@ -76,3 +76,11 @@ class ConcluirExameIhqInput(PayloadRecepcao):
 
     codigo_interno_ihq: str = Field(min_length=1, max_length=40)
     observacao_tecnica: str | None = Field(default=None, max_length=4000)
+
+
+class NaoConformidadeIhqInput(PayloadRecepcao):
+    """Rejeição / não conformidade na bancada de IHQ (nunca altera o HP de origem)."""
+
+    codigo_interno_ihq: str = Field(min_length=1, max_length=40)
+    motivo: str = Field(min_length=1, max_length=60)
+    justificativa: str | None = Field(default=None, max_length=2000)

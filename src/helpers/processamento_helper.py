@@ -10,6 +10,15 @@ from .laudo_macroscopia_helper import ROTULOS_ROTA
 COLORACOES_LAMINA: list[dict[str, str]] = [{"codigo": COLORACAO_IMPLICITA, "nome": "H&E"}, *CATALOGO_COLORACOES]
 NOMES_COLORACOES_LAMINA = {COLORACAO_IMPLICITA: "H&E", **NOMES_COLORACOES}
 
+# Lista provisória de motivos de não conformidade/rejeição no Processamento (PT-0006; HC 21/12).
+MOTIVOS_NC_PROCESSAMENTO: dict[str, str] = {
+    "DIVERGENCIA_CASSETES": "Divergência na quantidade de cassetes",
+    "CASSETE_SEM_IDENTIFICACAO": "Cassete sem identificação ou divergente",
+    "BLOCO_INSUFICIENTE_DANIFICADO": "Bloco/tecido insuficiente ou danificado",
+    "LAMINA_INVIAVEL": "Lâmina inviável para análise",
+    "OUTROS": "Outros",
+}
+
 
 def coloracoes_sugeridas(cassete: dict[str, Any]) -> list[str]:
     """Uma H&E por cassete e uma lâmina a mais por coloração especial anotada na macro (18/11)."""

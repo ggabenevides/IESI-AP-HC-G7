@@ -27,6 +27,7 @@ from ..schemas.ihq import (
     ConcluirRodadaIhqInput,
     CriarRodadaExternaIhqInput,
     CriarRodadaIhqInput,
+    NaoConformidadeIhqInput,
     RegistrarChegadaIhqInput,
     SituacaoFilaIhq,
 )
@@ -201,6 +202,22 @@ async def concluir_exame(
     try:
         return await deps.controller.concluir_exame(
             entrada.model_dump(by_alias=True, exclude_unset=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
+
+
+@router.post("/nao-conformidades")
+async def registrar_nao_conformidade(
+    entrada: NaoConformidadeIhqInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Rejeita/interrompe apenas a IHQ na bancada sem alterar nem cancelar o caso HP de origem."""
+    try:
+        return await deps.controller.registrar_nao_conformidade(
+            entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
         )
     except IntegrityError as erro:
         await _conflito_integridade(deps.session, erro)

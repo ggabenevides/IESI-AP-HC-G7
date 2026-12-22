@@ -358,6 +358,14 @@
                     </li>
                   </ol>
                 </section>
+                <div v-if="ihq.impedimento" class="mt-3 rounded-md border border-paper-warning/40 bg-paper-warning-soft/50 p-3">
+                  <p class="text-xs font-bold uppercase text-paper-warning-strong">IHQ rejeitada / impedimento na bancada</p>
+                  <p class="mt-1 text-sm font-semibold text-gray-900">{{ ihq.impedimento.motivoRotulo }}</p>
+                  <p v-if="ihq.impedimento.justificativa" class="mt-1 text-sm text-gray-800">{{ ihq.impedimento.justificativa }}</p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ ihq.impedimento.registradoPor.nome }} · {{ formatarDataHora(ihq.impedimento.registradoEm) }}
+                  </p>
+                </div>
                 <div v-if="ihq.status === 'CANCELADA' && ihq.cancelamento" class="mt-3 rounded-md border border-gray-300 bg-gray-50 p-3">
                   <p class="text-xs font-bold uppercase text-gray-600">Cancelamento da IHQ</p>
                   <p class="mt-1 text-sm text-gray-800">{{ ihq.cancelamento.motivo }}</p>

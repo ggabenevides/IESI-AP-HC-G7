@@ -13,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.audit_helper import registrar_auditoria
-from ..helpers.caso_etapa_helper import ler_retorno
+from ..helpers.caso_etapa_helper import ler_retorno, observacao_retorno
 from ..helpers.ihq_helper import (
+    MOTIVOS_NC_IHQ,
     PDF_MIME_TYPE,
     STATUS_ANTICORPO_PENDENTES_CONCLUSAO,
     STATUS_EXAME_ENCERRADOS,
@@ -1234,5 +1235,140 @@ class IhqController:
         return {
             "exame": await self.ihq.buscar_exame(codigo_ihq) or exame_concluido,
             "ocorrencia": ocorrencia_fechada,
+            "bancada": await self.obter_bancada(codigo_ihq),
+        }
+
+    async def registrar_nao_conformidade(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Rejeita/interrompe apenas `IH-XXXX/26` na bancada sem alterar o caso HP de origem."""
+        exame, caso = await self._carregar_exame_e_caso(entrada["codigoInternoIhq"])
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        if caso["status"] in STATUS_FORA_DA_FILA:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"O caso de origem {numero_caso} está em status {caso['status']} "
+                    "e não permite registro de não conformidade na bancada de IHQ."
+                ),
+            )
+        if exame_imutavel(exame["status"]):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"O exame {codigo_ihq} está em status {exame['status']} "
+                    "e não aceita rejeição/não conformidade na bancada."
+                ),
+            )
+
+        motivo = str(entrada.get("motivo") or "").strip().upper()
+        if motivo not in MOTIVOS_NC_IHQ:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Motivo de não conformidade inválido para a IHQ: '{motivo}'.",
+            )
+        justificativa = (entrada.get("justificativa") or "").strip() or None
+        if motivo == "OUTROS" and not justificativa:
+            raise HTTPException(
+                status_code=422,
+                detail="Informe a justificativa ao selecionar o motivo 'Outros'.",
+            )
+
+        rotulo_motivo = MOTIVOS_NC_IHQ[motivo]
+        descricao = justificativa if motivo == "OUTROS" else rotulo_motivo
+        resumo = f"{rotulo_motivo} — {justificativa}" if justificativa else rotulo_motivo
+        agora = agora_iso()
+        responsavel = responsavel_autenticado(usuario)
+        status_anterior = exame["status"]
+        solicitacao = caso["solicitacao"]
+
+        nao_conformidade = await self.casos.adicionar_nao_conformidade({
+            "casoNumero": numero_caso,
+            "solicitacaoCodigo": exame.get("solicitacaoAghuCodigo") or solicitacao["codigoSolicitacao"],
+            "solicitacaoIds": [exame.get("solicitacaoId") or solicitacao["id"]],
+            "tipo": motivo,
+            "descricao": descricao,
+            "observacao": justificativa,
+            "setor": SETOR_IHQ,
+            "etapa": SETOR_IHQ,
+            "etapaCodigo": SETOR_IHQ,
+            "codigoInternoIhq": codigo_ihq,
+            "unidadeOrigem": solicitacao.get("unidade"),
+            "registradoPor": responsavel,
+            "registradoEm": agora,
+            "status": "RESOLVIDA",
+            "desfecho": "REJEITAR_IHQ",
+        })
+
+        impedimento = {
+            "motivo": motivo,
+            "motivoRotulo": rotulo_motivo,
+            "justificativa": justificativa,
+            "registradoPor": responsavel,
+            "registradoEm": agora,
+            "naoConformidadeId": nao_conformidade["id"],
+        }
+        exame_encerrado = await self.ihq.registrar_impedimento_exame(
+            codigo_ihq,
+            impedimento,
+            status_esperado=status_anterior,
+        )
+        if exame_encerrado is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"O exame {codigo_ihq} foi alterado concorrentemente e não pôde ser rejeitado.",
+            )
+
+        rodadas_canceladas = await self.ihq.cancelar_rodadas_abertas(codigo_ihq, agora=agora)
+        ocorrencia_anterior = await self.etapas.buscar_ocorrencia_ativa(
+            numero_caso, SETOR_IHQ, codigo_interno_ihq=codigo_ihq
+        )
+        ocorrencia_dispensada = None
+        if ocorrencia_anterior is not None:
+            ocorrencia_dispensada = await self.etapas.dispensar_ocorrencia(
+                ocorrencia_anterior["id"],
+                responsavel,
+                agora,
+                observacao_retorno("IHQ_INTERROMPIDA", f"{codigo_ihq}: {resumo}"),
+            )
+
+        # Preserva integralmente `ApCaso.status` e `etapaAtual` do caso HP de origem.
+        await self.casos.adicionar_historico(
+            numero_caso,
+            _evento_historico(
+                responsavel,
+                "NAO_CONFORMIDADE",
+                f"IHQ {codigo_ihq} rejeitada/interrompida na bancada",
+                f"{resumo}. O caso de origem {numero_caso} permanece inalterado.",
+                setor=SETOR_IHQ,
+                ocorrido_em=agora,
+            ),
+        )
+        await self._auditar_ihq(
+            usuario,
+            ip,
+            "IHQ_NAO_CONFORMIDADE",
+            f"exame_ihq:{codigo_ihq}",
+            {
+                "status": status_anterior,
+                "casoOrigem": numero_caso,
+                "rodadasCanceladas": rodadas_canceladas,
+                "ocorrencia": ocorrencia_anterior,
+            },
+            {
+                "status": "CANCELADA",
+                "casoOrigem": numero_caso,
+                "impedimento": impedimento,
+                "naoConformidade": nao_conformidade["id"],
+                "ocorrencia": ocorrencia_dispensada,
+            },
+        )
+        return {
+            "desfecho": "REJEITAR_IHQ",
+            "naoConformidade": nao_conformidade,
+            "exame": await self.ihq.buscar_exame(codigo_ihq) or exame_encerrado,
+            "ocorrencia": ocorrencia_dispensada,
             "bancada": await self.obter_bancada(codigo_ihq),
         }

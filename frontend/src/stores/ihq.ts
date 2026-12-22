@@ -10,9 +10,11 @@ import type {
   CriarRodadaExternaIhqInput,
   CriarRodadaIhqInput,
   ItemFilaIhq,
+  NaoConformidadeIhqInput,
   RegistrarRetornoExternoIhqInput,
   ResultadoChegadaIhq,
   ResultadoConclusaoIhq,
+  ResultadoNaoConformidadeIhq,
   ResultadoRetornoExternoIhq,
   ResultadoRodadaIhq,
   SituacaoFilaIhq,
@@ -99,6 +101,14 @@ export const useIhqStore = defineStore('ihq', () => {
     return resultado;
   }
 
+  async function registrarNaoConformidade(
+    input: NaoConformidadeIhqInput,
+  ): Promise<ResultadoNaoConformidadeIhq> {
+    const resultado = await ihqService.registrarNaoConformidade(input, responsavel.value);
+    bancada.value = resultado.bancada;
+    return resultado;
+  }
+
   return {
     fila,
     situacao,
@@ -116,5 +126,6 @@ export const useIhqStore = defineStore('ihq', () => {
     atualizarRodada,
     concluirRodada,
     concluirExame,
+    registrarNaoConformidade,
   };
 });

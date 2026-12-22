@@ -35,7 +35,9 @@ import type {
   MascaraInput,
   MascaraTexto,
   LaudoMacroscopicoVersoes,
+  NaoConformidadeIhqInput,
   NaoConformidadeMacroscopiaInput,
+  NaoConformidadeProcessamentoInput,
   LaminasProcessamento,
   ItemFilaMicroscopia,
   ParecerCaso,
@@ -52,7 +54,9 @@ import type {
   ResultadoChegadaIhq,
   ResultadoChegadaMacroscopia,
   ResultadoConclusaoIhq,
+  ResultadoNaoConformidadeIhq,
   ResultadoNaoConformidadeMacroscopia,
+  ResultadoNaoConformidadeProcessamento,
   ResultadoRetornoExternoIhq,
   ResultadoRodadaIhq,
   SalvarBancadaProcessamentoInput,
@@ -174,6 +178,11 @@ export interface ProcessamentoService {
   removerLamina(numeroInterno: string, codigo: string, usuario: Responsavel): Promise<LaminasProcessamento>;
   /** Exige lâmina em todo cassete e rota efetiva, encaminhando à Microscopia; lança 422 com as pendências. */
   concluir(input: ConcluirProcessamentoInput | string, usuario: Responsavel): Promise<BancadaProcessamento>;
+  /** Registra não conformidade no Processamento: retorno por erro à Macroscopia ou rejeição do exame. */
+  registrarNaoConformidade(
+    input: NaoConformidadeProcessamentoInput,
+    usuario: Responsavel,
+  ): Promise<ResultadoNaoConformidadeProcessamento>;
 }
 
 /** Cadastro de máscaras de texto (coordenação) e consulta das ativas pela bancada. */
@@ -228,6 +237,11 @@ export interface IhqService {
   concluirRodada(input: ConcluirRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
   /** Conclui tecnicamente a IHQ -> RETORNADA_MICROSCOPIA sem alterar o HP. */
   concluirExame(input: ConcluirExameIhqInput, usuario: Responsavel): Promise<ResultadoConclusaoIhq>;
+  /** Rejeita/interrompe apenas `IH-XXXX/26` na bancada sem alterar o HP de origem. */
+  registrarNaoConformidade(
+    input: NaoConformidadeIhqInput,
+    usuario: Responsavel,
+  ): Promise<ResultadoNaoConformidadeIhq>;
 }
 
 /** Painel da Coordenação (somente leitura, sem dados identificáveis do paciente). */

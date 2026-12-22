@@ -10,6 +10,18 @@
     <template v-else-if="bancada">
       <CabecalhoBancada :caso="bancada.caso" />
 
+      <div v-if="bancada.ocorrencia && !concluido" class="flex justify-end">
+        <Button variant="secondary" size="sm" @click="ncAberta = true">Rejeitar exame / Não conformidade</Button>
+      </div>
+      <NaoConformidadeBancada
+        :show="ncAberta"
+        etapa="PROCESSAMENTO"
+        :identificador="bancada.caso.numeroInterno"
+        :registrar="store.registrarNaoConformidade"
+        @close="ncAberta = false"
+        @registrada="aposNaoConformidade"
+      />
+
       <Alert v-if="bancada.ocorrencia?.status === 'PENDENTE'" variant="info" title="Caso aguardando chegada na bancada">
         <p>Assuma o caso para gerar as lâminas.</p>
         <Button size="sm" class="mt-2" :loading="assumindo" @click="assumir">Assumir na bancada</Button>
@@ -200,13 +212,14 @@ import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
+import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
 import { ETAPAS, STATUS_CASO } from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
 import { rotuloAmostra, textoFragmentos } from '../../helpers/laudoMacroscopia';
 import { catalogoService, mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useProcessamentoStore } from '../../stores/processamento';
-import type { ColoracaoEspecial, RotaProcessamento } from '../../types/ap';
+import type { ColoracaoEspecial, ResultadoNaoConformidadeProcessamento, RotaProcessamento } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -218,6 +231,7 @@ const carregando = ref(false);
 const erroCarga = ref<string | null>(null);
 const erroAcao = ref<string | null>(null);
 const assumindo = ref(false);
+const ncAberta = ref(false);
 /** Operação em andamento: `sugeridas`, `bancada`, `conclusao` ou o código do cassete/lâmina. */
 const ocupado = ref<string | null>(null);
 /** Depois da 1ª tentativa de concluir, os cassetes sem lâmina ficam destacados. */
@@ -395,6 +409,16 @@ async function concluir(): Promise<void> {
   } finally {
     ocupado.value = null;
   }
+}
+
+async function aposNaoConformidade(resultado: ResultadoNaoConformidadeProcessamento): Promise<void> {
+  ncAberta.value = false;
+  toast.success(
+    resultado.desfecho === 'RETORNO_MACROSCOPIA'
+      ? `Caso ${props.numero} retornado à Macroscopia por erro.`
+      : `Exame ${props.numero} rejeitado na etapa de Processamento.`,
+  );
+  await recarregar();
 }
 
 watch(() => props.numero, recarregar, { immediate: true });

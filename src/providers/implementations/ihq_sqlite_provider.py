@@ -830,6 +830,41 @@ class IhqSqliteProvider(IhqProviderInterface):
         rodadas = await self.listar_rodadas(codigo)
         return _exame_base_payload(registro, rodadas)
 
+    async def registrar_impedimento_exame(
+        self,
+        codigo_interno_ihq: str,
+        impedimento: dict[str, Any],
+        *,
+        status_esperado: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Encerra `ap_exames_ihq` como `CANCELADA` gravando `impedimento` no payload."""
+        codigo = codigo_interno_ihq.strip().upper()
+        registro = await self.session.get(ApExameIhq, codigo)
+        if registro is None:
+            return None
+        if status_esperado is not None and registro.status != status_esperado:
+            return None
+
+        payload = json.loads(registro.payload) if registro.payload else {}
+        payload["codigoInternoIhq"] = codigo
+        payload["status"] = "CANCELADA"
+        payload["impedimento"] = impedimento
+
+        filtros = [ApExameIhq.codigo_interno == codigo]
+        if status_esperado is not None:
+            filtros.append(ApExameIhq.status == status_esperado)
+
+        resultado = await self.session.execute(
+            update(ApExameIhq)
+            .where(*filtros)
+            .values(status="CANCELADA", payload=_dump(payload))
+        )
+        if resultado.rowcount != 1:
+            return None
+        await self.session.refresh(registro)
+        rodadas = await self.listar_rodadas(codigo)
+        return _exame_base_payload(registro, rodadas)
+
     async def _liberar_hp_legado_para_microscopia(self, casos_com_ihq: Sequence[str]) -> int:
         """Aplica IHQ-D01 aos casos da carga antiga parados em `EM_IHQ`/`IHQ_AGUARDANDO_EXTERNO`.
 

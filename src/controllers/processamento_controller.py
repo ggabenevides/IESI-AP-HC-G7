@@ -5,10 +5,12 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..helpers.caso_etapa_helper import observacao_retorno
 from ..helpers.clivagem_helper import COLORACAO_IMPLICITA, ordem_rotulo
 from ..helpers.fluxo_helper import STATUS_CASO_POR_ETAPA, proxima_etapa
 from ..helpers.processamento_helper import (
     COLORACOES_LAMINA,
+    MOTIVOS_NC_PROCESSAMENTO,
     NOMES_COLORACOES_LAMINA,
     coloracoes_sugeridas,
     registro_etapa_processamento,
@@ -407,3 +409,178 @@ class ProcessamentoController(EtapaSetorController):
             },
         )
         return await self.obter_bancada(numero)
+
+    async def registrar_nao_conformidade(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Registra não conformidade no Processamento: retorno por erro à Macroscopia ou rejeição do exame."""
+        caso = await self._caso_existente(entrada["numeroInterno"])
+        numero = caso["numeroInterno"]
+        if caso["status"] in STATUS_CASO_BLOQUEADOS:
+            rotulo = STATUS_CASO_BLOQUEADOS[caso["status"]]
+            raise HTTPException(
+                status_code=409,
+                detail=f'O caso {numero} está "{rotulo}" e não aceita registro de não conformidade no Processamento.',
+            )
+        if not self._atende(caso["tipoExame"]):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Exames {caso['tipoExame']} ainda não são atendidos no Processamento neste sistema.",
+            )
+        ocorrencia = await self.etapas.buscar_ocorrencia_ativa(numero, ETAPA)
+        if ocorrencia is None:
+            etapas = await self.etapas.listar_etapas(numero)
+            if any(item["etapa"] == ETAPA and item["status"] == "CONCLUIDA" for item in etapas):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"O processamento do caso {numero} já foi concluído e não aceita alteração.",
+                )
+            raise HTTPException(status_code=409, detail=f"O caso {numero} não está no Processamento.")
+
+        motivo = str(entrada.get("motivo") or "").strip().upper()
+        if motivo not in MOTIVOS_NC_PROCESSAMENTO:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Motivo de não conformidade inválido para o Processamento: '{motivo}'.",
+            )
+        justificativa = (entrada.get("justificativa") or "").strip() or None
+        if motivo == "OUTROS" and not justificativa:
+            raise HTTPException(
+                status_code=422,
+                detail="Informe a justificativa ao selecionar o motivo 'Outros'.",
+            )
+
+        rotulo_motivo = MOTIVOS_NC_PROCESSAMENTO[motivo]
+        descricao = justificativa if motivo == "OUTROS" else rotulo_motivo
+        resumo_retorno = f"{rotulo_motivo} — {justificativa}" if justificativa else rotulo_motivo
+        desfecho = str(entrada["desfecho"]).strip().upper()
+        agora = agora_iso()
+        responsavel = responsavel_autenticado(usuario)
+        solicitacao = caso["solicitacao"]
+        status_anterior, etapa_anterior = caso["status"], caso.get("etapaAtual")
+
+        codigo_dispensa = (
+            "RETORNO_ERRO_PROCESSAMENTO" if desfecho == "RETORNO_MACROSCOPIA" else "EXAME_REJEITADO"
+        )
+        dispensada = await self.etapas.dispensar_ocorrencia(
+            ocorrencia["id"],
+            responsavel,
+            agora,
+            observacao_retorno(codigo_dispensa, resumo_retorno),
+        )
+        if dispensada is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"O processamento do caso {numero} já foi encerrado por outro usuário.",
+            )
+
+        nao_conformidade = await self.casos.adicionar_nao_conformidade({
+            "casoNumero": numero,
+            "solicitacaoCodigo": solicitacao["codigoSolicitacao"],
+            "solicitacaoIds": [solicitacao["id"]],
+            "tipo": motivo,
+            "descricao": descricao,
+            "observacao": justificativa,
+            "setor": SETOR_PROCESSAMENTO,
+            "etapa": SETOR_PROCESSAMENTO,
+            "etapaCodigo": ETAPA,
+            "unidadeOrigem": solicitacao.get("unidade"),
+            "registradoPor": responsavel,
+            "registradoEm": agora,
+            "status": "ABERTA",
+            "statusCasoAnterior": "EM_PROCESSAMENTO",
+            "desfecho": desfecho,
+        })
+
+        nova_ocorrencia = None
+        devolucao = None
+        if desfecho == "RETORNO_MACROSCOPIA":
+            nova_ocorrencia = await self.etapas.abrir_ocorrencia(
+                numero,
+                "MACROSCOPIA",
+                observacao_retorno("RETORNO_ERRO_PROCESSAMENTO", resumo_retorno),
+            )
+            caso.update({
+                "status": STATUS_CASO_POR_ETAPA["MACROSCOPIA"],
+                "etapaAtual": "MACROSCOPIA",
+                "etapaAtualDesde": agora,
+            })
+        else:
+            devolucao = await self.casos.adicionar_devolucao({
+                "naoConformidadeId": nao_conformidade["id"],
+                "casoNumero": numero,
+                "solicitacaoCodigo": solicitacao["codigoSolicitacao"],
+                "solicitacaoIds": [solicitacao["id"]],
+                "unidadeOrigem": solicitacao.get("unidade"),
+                "devolvidoPor": responsavel,
+                "novaAmostraSolicitada": True,
+                "situacao": "AGUARDANDO_NOVA_AMOSTRA",
+                "devolvidaEm": agora,
+                "statusCasoAnterior": "EM_PROCESSAMENTO",
+                "rejeicaoNaRecepcao": False,
+            })
+            caso["status"] = "DEVOLVIDO"
+
+        await self.casos.salvar_caso(caso)
+        await self.casos.adicionar_historico(
+            numero,
+            _evento_historico(
+                responsavel,
+                "NAO_CONFORMIDADE",
+                "Não conformidade registrada no Processamento",
+                f"{resumo_retorno} (identificada no Processamento).",
+                setor=SETOR_PROCESSAMENTO,
+                ocorrido_em=agora,
+            ),
+        )
+        if desfecho == "RETORNO_MACROSCOPIA":
+            await self.casos.adicionar_historico(
+                numero,
+                _evento_historico(
+                    responsavel,
+                    "RETORNO_ETAPA",
+                    "Retorno por erro à Macroscopia",
+                    f"{resumo_retorno}. O caso volta à fila da Macroscopia com o histórico preservado.",
+                    setor=SETOR_PROCESSAMENTO,
+                    ocorrido_em=agora,
+                ),
+            )
+        else:
+            await self.casos.adicionar_historico(
+                numero,
+                _evento_historico(
+                    responsavel,
+                    "EXAME_REJEITADO",
+                    "Exame rejeitado no Processamento",
+                    f"{resumo_retorno}. Caso retirado da fila ativa para regularização/rejeição.",
+                    setor=SETOR_PROCESSAMENTO,
+                    ocorrido_em=agora,
+                ),
+            )
+
+        await _auditar(
+            self.session,
+            usuario,
+            ip,
+            "PROCESSAMENTO_NAO_CONFORMIDADE",
+            f"caso_ap:{numero}",
+            {"status": status_anterior, "etapaAtual": etapa_anterior, "ocorrencia": ocorrencia},
+            {
+                "status": caso["status"],
+                "etapaAtual": caso.get("etapaAtual"),
+                "desfecho": desfecho,
+                "motivo": motivo,
+                "justificativa": justificativa,
+                "ocorrencia": dispensada,
+                "novaOcorrencia": nova_ocorrencia,
+                "naoConformidade": nao_conformidade["id"],
+                "devolucao": devolucao["id"] if devolucao else None,
+            },
+        )
+        return {
+            "desfecho": desfecho,
+            "naoConformidade": nao_conformidade,
+            "devolucao": devolucao,
+            "novaOcorrencia": nova_ocorrencia,
+            "caso": await self.casos.buscar_caso(numero) or caso,
+        }

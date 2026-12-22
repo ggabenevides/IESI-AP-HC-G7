@@ -298,4 +298,44 @@ export const processamentoServiceMock: ProcessamentoService = {
     );
     return bancada(caso);
   },
+
+  async registrarNaoConformidade(input, usuario) {
+    await latencia();
+    const caso = casoExistente(input.numeroInterno);
+    const ocorrencia = ocorrenciaAtiva(caso, ETAPA);
+    if (!ocorrencia) throw new ServiceError(409, `O caso ${caso.numeroInterno} não está ativo no Processamento.`);
+    if (input.motivo === 'OUTROS' && !input.justificativa?.trim()) {
+      throw new ServiceError(422, 'Informe a justificativa ao selecionar "Outros".');
+    }
+    const agora = agoraIso();
+    const just = input.justificativa?.trim() || undefined;
+    Object.assign(ocorrencia, { status: 'DISPENSADA', concluidaEm: agora, responsavelFim: usuario });
+    caso.naoConformidades.push({
+      id: Date.now(),
+      casoNumero: caso.numeroInterno,
+      tipo: input.motivo as never,
+      descricao: just ?? input.motivo,
+      observacao: just,
+      setor: 'Processamento',
+      etapa: 'Processamento',
+      etapaCodigo: 'PROCESSAMENTO',
+      unidadeOrigem: caso.solicitacao.unidade ?? '',
+      registradoPor: usuario,
+      registradoEm: agora,
+      status: 'ABERTA',
+    });
+    if (input.desfecho === 'RETORNO_MACROSCOPIA') {
+      caso.etapas.push({
+        etapa: 'MACROSCOPIA',
+        sequencia: Math.max(...caso.etapas.map((e) => e.sequencia)) + 1,
+        status: 'PENDENTE',
+        observacao: `RETORNO_ERRO_PROCESSAMENTO: ${just ?? input.motivo}`,
+      });
+      Object.assign(caso, { status: 'EM_MACROSCOPIA', etapaAtual: 'MACROSCOPIA', etapaAtualDesde: agora });
+    } else {
+      caso.status = 'DEVOLVIDO';
+    }
+    registrarHistorico(caso, usuario, 'Processamento', 'NAO_CONFORMIDADE', 'Não conformidade registrada no Processamento', just);
+    return { desfecho: input.desfecho, caso: montarCaso(caso) };
+  },
 };

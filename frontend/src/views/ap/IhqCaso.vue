@@ -15,6 +15,21 @@
     <template v-else-if="bancada">
       <CabecalhoBancada :caso="bancada.caso" />
 
+      <div
+        v-if="!['CANCELADA', 'RETORNADA_MICROSCOPIA', 'RESULTADO_REGISTRADO'].includes(bancada.exame.status) && authStore.hasPermission('ihq:registrar')"
+        class="flex justify-end"
+      >
+        <Button variant="secondary" size="sm" @click="ncAberta = true">Rejeitar exame / Não conformidade</Button>
+      </div>
+      <NaoConformidadeBancada
+        :show="ncAberta"
+        etapa="IHQ"
+        :identificador="bancada.exame.codigoInternoIhq"
+        :registrar="store.registrarNaoConformidade"
+        @close="ncAberta = false"
+        @registrada="aposNaoConformidade"
+      />
+
       <!-- Resumo do exame IHQ -->
       <Card>
         <div class="flex flex-wrap items-center gap-3">
@@ -84,9 +99,23 @@
       <Alert
         v-else-if="bancada.exame.status === 'CANCELADA'"
         variant="warning"
-        title="Exame IHQ cancelado"
+        :title="bancada.exame.impedimento ? 'Exame IHQ rejeitado / interrompido na bancada' : 'Exame IHQ cancelado'"
       >
-        Este exame está cancelado e permanece disponível apenas para consulta.
+        <template v-if="bancada.exame.impedimento">
+          <p>
+            <strong>Motivo:</strong> {{ bancada.exame.impedimento.motivoRotulo }}
+            <template v-if="bancada.exame.impedimento.justificativa">
+              — {{ bancada.exame.impedimento.justificativa }}
+            </template>
+          </p>
+          <p class="mt-1 text-xs">
+            {{ bancada.exame.impedimento.registradoPor.nome }} · {{ formatarDataHora(bancada.exame.impedimento.registradoEm) }}.
+            O caso de origem <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> permanece inalterado.
+          </p>
+        </template>
+        <template v-else>
+          Este exame está cancelado e permanece disponível apenas para consulta.
+        </template>
       </Alert>
 
       <!-- Rodadas registradas -->
@@ -571,6 +600,7 @@ import LoadingIndicator from '../../components/LoadingIndicator.vue';
 import Modal from '../../components/Modal.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
+import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
 import {
   DISPONIBILIDADE_ANTICORPO,
   STATUS_ANTICORPO_RODADA,
@@ -619,6 +649,7 @@ const carregando = ref(false);
 const erroCarga = ref<string | null>(null);
 const erroAcao = ref<string | null>(null);
 const assumindo = ref(false);
+const ncAberta = ref(false);
 const ocupado = ref<string | null>(null);
 const observacaoTecnicaFinal = ref('');
 
@@ -974,6 +1005,12 @@ async function concluirEtapaTecnica(): Promise<void> {
     ocupado.value = null;
     confirmandoConclusao.value = false;
   }
+}
+
+async function aposNaoConformidade(): Promise<void> {
+  ncAberta.value = false;
+  toast.success(`IHQ ${props.numero} rejeitada/interrompida na bancada. O caso HP permanece inalterado.`);
+  sincronizarRascunhos();
 }
 
 watch(() => props.numero, recarregar, { immediate: true });

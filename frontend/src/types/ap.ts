@@ -294,7 +294,17 @@ export interface ExameIhq {
   concluidaTecnicamenteEm?: string | null;
   observacao?: string;
   cancelamento?: Cancelamento;
+  impedimento?: ImpedimentoIhq;
   rodadas?: RodadaIhqResumo[];
+}
+
+export interface ImpedimentoIhq {
+  motivo: string;
+  motivoRotulo: string;
+  justificativa: string | null;
+  registradoPor: Responsavel;
+  registradoEm: string;
+  naoConformidadeId?: number;
 }
 
 /** Não conformidade (`nao_conformidade`). */
@@ -825,6 +835,33 @@ export interface NovaLaminaInput {
 }
 
 // --- Não conformidade e retornos na Macroscopia (change add-macroscopy-return-flow) ------
+
+export type DesfechoNaoConformidadeProcessamento = 'RETORNO_MACROSCOPIA' | 'REJEITAR_EXAME';
+
+export interface NaoConformidadeProcessamentoInput {
+  numeroInterno: string;
+  motivo: string;
+  justificativa?: string | null;
+  desfecho: DesfechoNaoConformidadeProcessamento;
+}
+
+export interface ResultadoNaoConformidadeProcessamento {
+  desfecho: DesfechoNaoConformidadeProcessamento;
+  caso: CasoAp;
+}
+
+export interface NaoConformidadeIhqInput {
+  codigoInternoIhq: string;
+  motivo: string;
+  justificativa?: string | null;
+}
+
+export interface ResultadoNaoConformidadeIhq {
+  desfecho: 'REJEITAR_IHQ';
+  exame: ExameIhq;
+  ocorrencia: CasoEtapa | null;
+  bancada: BancadaIhq;
+}
 
 /** A resposta sobre o AGHU decide o desfecho: devolver (não salvou) ou cancelar o exame (já salvou). */
 export interface NaoConformidadeMacroscopiaInput {

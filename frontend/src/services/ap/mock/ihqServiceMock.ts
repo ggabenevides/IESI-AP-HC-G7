@@ -707,4 +707,51 @@ export const ihqServiceMock: IhqService = {
     registrarAuditoria(usuario, 'IHQ_CONCLUIDA', `exame_ihq:${ihq.codigoInternoIhq}`, { status: statusAnterior }, { status: ihq.status });
     return { exame: copia(ihq), ocorrencia: copia(ocorrencia), bancada: montarBancadaMock(caso, ihq) };
   },
+
+  async registrarNaoConformidade(input, usuario) {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    if (STATUS_EXAME_ENCERRADOS.has(ihq.status)) {
+      throw new ServiceError(409, `O exame ${ihq.codigoInternoIhq} já está encerrado.`);
+    }
+    if (input.motivo === 'OUTROS' && !input.justificativa?.trim()) {
+      throw new ServiceError(422, 'Informe a justificativa ao selecionar "Outros".');
+    }
+    const agora = agoraIso();
+    const just = input.justificativa?.trim() || null;
+    ihq.status = 'CANCELADA';
+    ihq.impedimento = {
+      motivo: input.motivo,
+      motivoRotulo: input.motivo,
+      justificativa: just,
+      registradoPor: usuario,
+      registradoEm: agora,
+    };
+    for (const rodada of ihq.rodadas ?? []) {
+      if (RODADAS_ABERTAS.has(rodada.status)) rodada.status = 'CANCELADA';
+    }
+    const ocorrencia = ocorrenciaAtivaIhq(caso, ihq.codigoInternoIhq) ?? null;
+    if (ocorrencia) {
+      Object.assign(ocorrencia, {
+        status: 'DISPENSADA',
+        concluidaEm: agora,
+        responsavelFim: usuario,
+        observacao: `IHQ_INTERROMPIDA: ${just ?? input.motivo}`,
+      });
+    }
+    registrarHistorico(
+      caso,
+      usuario,
+      'IHQ',
+      'NAO_CONFORMIDADE',
+      `IHQ ${ihq.codigoInternoIhq} rejeitada/interrompida na bancada`,
+      just ?? undefined,
+    );
+    return {
+      desfecho: 'REJEITAR_IHQ',
+      exame: copia(ihq),
+      ocorrencia: copia(ocorrencia),
+      bancada: montarBancadaMock(caso, ihq),
+    };
+  },
 };
