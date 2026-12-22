@@ -131,7 +131,7 @@
           <h1 class="text-2xl font-semibold text-paper-text truncate">{{ $route.name }}</h1>
         </div>
         <div class="flex items-center gap-4 ml-auto">
-          <BuscaCasoField v-if="authStore.isAuthenticated" />
+          <BuscaCasoField v-if="authStore.isAuthenticated && authStore.hasPermission('casos:consultar')" />
           <router-link v-if="!authStore.isAuthenticated" to="/login">
             <Button variant="primary">
               <template #icon>

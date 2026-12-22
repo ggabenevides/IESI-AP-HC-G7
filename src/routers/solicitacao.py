@@ -7,7 +7,7 @@ from ..controllers import solicitacao_controller
 from ..dependencies import get_solicitacao_provider
 from ..providers.interfaces.solicitacao_provider_interface import SolicitacaoProviderInterface
 
-from ..auth.auth import auth_handler
+from ..auth.authorization import Permissao, exigir_permissao
 
 # --- PONTO ÚNICO DE CONFIGURAÇÃO PARA ESTE ROTEADOR ---
 STRATEGY = "csv"
@@ -16,7 +16,7 @@ STRATEGY = "csv"
 router = APIRouter(
     prefix="/api/solicitacoes",
     tags=["Solicitações"],
-    dependencies=[Depends(auth_handler.decode_token)]
+    dependencies=[Depends(exigir_permissao(Permissao.CASOS_CONSULTAR))]
 )
 
 
