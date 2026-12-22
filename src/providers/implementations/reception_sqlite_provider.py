@@ -19,6 +19,8 @@ from ...models.ap_reception import (
     ApNaoConformidade,
     ApSolicitacao,
 )
+from ...models.usuario_perfil import Perfil as PerfilModel
+from ...models.usuario_perfil import Usuario, UsuarioPerfil
 from ..interfaces.reception_provider_interface import ReceptionProviderInterface
 from ...helpers.caso_etapa_helper import etapas_para_backfill
 from ...helpers.laudo_macroscopia_helper import registro_etapa
@@ -824,3 +826,43 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             historico.append(evento_payload)
         payload["historico"] = historico
         return payload
+
+    async def listar_patologistas_elegiveis(self) -> list[dict[str, str]]:
+        """Lista usuários ativos no banco local com perfil PATOLOGISTA_PRECEPTOR ativo."""
+        resultado = await self.session.execute(
+            select(Usuario.login_institucional, Usuario.nome)
+            .join(UsuarioPerfil, UsuarioPerfil.usuario_id == Usuario.id)
+            .join(PerfilModel, PerfilModel.id == UsuarioPerfil.perfil_id)
+            .where(
+                Usuario.ativo.is_(True),
+                PerfilModel.codigo == "PATOLOGISTA_PRECEPTOR",
+                PerfilModel.ativo.is_(True),
+            )
+            .order_by(Usuario.nome.asc(), Usuario.login_institucional.asc())
+        )
+        return [
+            {"login": login, "nome": nome}
+            for login, nome in resultado.all()
+        ]
+
+    async def buscar_patologista_elegivel(self, login: str) -> dict[str, str] | None:
+        """Busca um usuário ativo com perfil PATOLOGISTA_PRECEPTOR ativo pelo login normalizado."""
+        login_normalizado = login.strip().lower()
+        if not login_normalizado:
+            return None
+        resultado = await self.session.execute(
+            select(Usuario.login_institucional, Usuario.nome)
+            .join(UsuarioPerfil, UsuarioPerfil.usuario_id == Usuario.id)
+            .join(PerfilModel, PerfilModel.id == UsuarioPerfil.perfil_id)
+            .where(
+                Usuario.login_institucional == login_normalizado,
+                Usuario.ativo.is_(True),
+                PerfilModel.codigo == "PATOLOGISTA_PRECEPTOR",
+                PerfilModel.ativo.is_(True),
+            )
+            .limit(1)
+        )
+        linha = resultado.first()
+        if linha is None:
+            return None
+        return {"login": linha[0], "nome": linha[1]}

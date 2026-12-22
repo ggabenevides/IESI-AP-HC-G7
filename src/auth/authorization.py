@@ -32,6 +32,7 @@ class Permissao(StrEnum):
     RECEPCAO_REGISTRAR_NAO_CONFORMIDADE = "recepcao:registrar_nao_conformidade"
     RECEPCAO_ACIONAR_PLANTAO = "recepcao:acionar_plantao"
     CASOS_CANCELAR = "casos:cancelar"
+    CASOS_DESIGNAR_PATOLOGISTA = "casos:designar_patologista"
     DEVOLUCOES_CONSULTAR = "devolucoes:consultar"
     DEVOLUCOES_ALTERAR_SITUACAO = "devolucoes:alterar_situacao"
     MICROSCOPIA_CONSULTAR = "microscopia:consultar"
@@ -120,6 +121,7 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
                                                   Permissao.MICROSCOPIA_CONSULTAR,
                                                   Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                                   Permissao.CASOS_CANCELAR,
+                                                  Permissao.CASOS_DESIGNAR_PATOLOGISTA,
                                                   Permissao.DEVOLUCOES_CONSULTAR,
                                                   Permissao.DEVOLUCOES_ALTERAR_SITUACAO,
                                                   Permissao.SEGURANCA_GERENCIAR,

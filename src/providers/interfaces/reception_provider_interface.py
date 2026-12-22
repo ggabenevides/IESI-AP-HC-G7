@@ -90,3 +90,11 @@ class ReceptionProviderInterface(ABC):
     @abstractmethod
     async def associar_ocorrencias_reabertas(self, solicitacao_id: str, caso_numero: str) -> list[dict[str, Any]]:
         """Associa ao caso as ocorrências de rejeição pré-recepção regularizadas para o grupo."""
+
+    @abstractmethod
+    async def listar_patologistas_elegiveis(self) -> list[dict[str, str]]:
+        """Lista usuários ativos no banco local que possuem perfil PATOLOGISTA_PRECEPTOR ativo."""
+
+    @abstractmethod
+    async def buscar_patologista_elegivel(self, login: str) -> dict[str, str] | None:
+        """Retorna {login, nome} se o usuário estiver ativo e possuir perfil PATOLOGISTA_PRECEPTOR ativo."""

@@ -165,6 +165,7 @@ def test_matriz_rbac_completa_200_e_403_por_perfil_em_todos_os_modulos(client):
             {"macroscopia", "residente", "processamento", "admin", "recepcao-coordenacao"},
         ),
         ("/api/ap/painel/resumo", {"admin", "recepcao-coordenacao"}),
+        ("/api/ap/patologistas-elegiveis", {"admin", "recepcao-coordenacao"}),
     ]
 
     for rota, permitidos in matriz_get:
@@ -184,11 +185,37 @@ def test_segregacao_critica_aprovacao_documentos_mascaras_e_catalogos(client):
     }
     assert com_revisao == {Perfil.PATOLOGISTA_PRECEPTOR}
 
-    # Máscaras e catálogos técnicos exclusivos de COORDENACAO_ADMINISTRADOR.
+    # Máscaras, catálogos técnicos e designação de patologista exclusivos de COORDENACAO_ADMINISTRADOR.
     com_mascaras = {p for p in Perfil if Permissao.MASCARAS_GERENCIAR.value in resolver_permissoes([p.value])}
     com_catalogos = {p for p in Perfil if Permissao.IHQ_GERENCIAR_CATALOGOS.value in resolver_permissoes([p.value])}
+    com_designacao = {
+        p for p in Perfil if Permissao.CASOS_DESIGNAR_PATOLOGISTA.value in resolver_permissoes([p.value])
+    }
     assert com_mascaras == {Perfil.COORDENACAO_ADMINISTRADOR}
     assert com_catalogos == {Perfil.COORDENACAO_ADMINISTRADOR}
+    assert com_designacao == {Perfil.COORDENACAO_ADMINISTRADOR}
+
+    # Nenhum perfil sem COORDENACAO_ADMINISTRADOR pode chamar PATCH /api/ap/casos/patologista.
+    for usuario in (
+        "recepcionista",
+        "macroscopia",
+        "processamento",
+        "ihq",
+        "residente",
+        "patologista",
+        "citotecnico",
+        "arquivo",
+        "sem-perfil",
+    ):
+        hdr = autenticar(client, usuario)
+        assert (
+            client.patch(
+                "/api/ap/casos/patologista",
+                headers=hdr,
+                json={"numeroInterno": "HP-0001/26", "patologistaLogin": "patologista"},
+            ).status_code
+            == 403
+        )
 
     # COORDENACAO_ADMINISTRADOR recebe 403 em aprovação e devolução de parecer.
     admin_headers = autenticar(client, "admin", "admin")

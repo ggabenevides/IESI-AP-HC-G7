@@ -404,6 +404,7 @@ export interface CasoAp {
   cancelamento?: Cancelamento;
   historico: HistoricoCaso[];
   plantaoAcionadoEm?: string;
+  patologistaDesignado?: Responsavel | null;
 }
 
 /** Dados específicos necessários para imprimir uma etiqueta de caso ou IHQ recebida. */
@@ -965,6 +966,7 @@ export interface ItemFilaMicroscopia {
   urgente: boolean;
   /** Data/hora de entrada na etapa atual (ISO). */
   etapaAtualDesde: string;
+  patologistaDesignado?: Responsavel | null;
 }
 
 // --- Imuno-histoquímica (change add-ihq-execution) ---------------------------------------
@@ -1215,6 +1217,14 @@ export interface EtapaPainel {
   tempoMaximoMinutos: number | null;
 }
 
+/** Linha do indicador de exames ativos por patologista no Painel da Coordenação (sem PII). */
+export interface IndicadorPatologistaPainel {
+  login: string | null;
+  nome: string;
+  ativos: number;
+  urgentes: number;
+}
+
 /** Resumo do Painel da Coordenação (`GET /api/ap/painel/resumo`). */
 export interface ResumoPainel {
   geradoEm: string;
@@ -1228,6 +1238,7 @@ export interface ResumoPainel {
     devolvidos: number;
   };
   etapas: EtapaPainel[];
+  porPatologista?: IndicadorPatologistaPainel[];
 }
 
 /** Status de uma versão do parecer preliminar (D-001/D-003). `DEVOLVIDO` é do parecer, não do caso. */

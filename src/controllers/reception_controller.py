@@ -948,6 +948,62 @@ class ReceptionController:
         )
         return await self.provider.buscar_caso(numero) or caso
 
+    async def listar_patologistas_elegiveis(self) -> list[dict[str, str]]:
+        """Lista patologistas ativos elegíveis para designação pela Coordenação."""
+        return await self.provider.listar_patologistas_elegiveis()
+
+    async def designar_patologista(
+        self, numero: str, patologista_login: str, usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Atribui ou altera o patologista responsável de um caso ativo em qualquer etapa."""
+        numero = normalizar_codigo(numero)
+        caso = await self.provider.buscar_caso(numero)
+        if caso is None:
+            raise HTTPException(status_code=404, detail=f"Caso {numero} não encontrado.")
+        _exigir_caso_ativo(caso, numero, "designação de patologista")
+
+        patologista = await self.provider.buscar_patologista_elegivel(patologista_login)
+        if patologista is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Patologista informado não existe, está inativo ou não possui perfil PATOLOGISTA_PRECEPTOR.",
+            )
+
+        anterior = caso.get("patologistaDesignado")
+        novo = {"login": patologista["login"], "nome": patologista["nome"]}
+        agora = agora_iso()
+        responsavel = responsavel_autenticado(usuario)
+
+        caso["patologistaDesignado"] = novo
+        await self.provider.salvar_caso(caso)
+        titulo_evento = "Patologista alterado" if anterior else "Patologista designado"
+        descricao_evento = (
+            f"Designação alterada de {anterior['nome']} para {novo['nome']}."
+            if anterior and anterior.get("nome")
+            else f"Caso designado para {novo['nome']}."
+        )
+        await self.provider.adicionar_historico(
+            numero,
+            _evento_historico(
+                responsavel,
+                "PATOLOGISTA_DESIGNADO",
+                titulo_evento,
+                descricao_evento,
+                setor="Coordenação SAP",
+                ocorrido_em=agora,
+            ),
+        )
+        await _auditar(
+            self.session,
+            usuario,
+            ip,
+            "DESIGNAR_PATOLOGISTA",
+            f"caso_ap:{numero}",
+            {"patologistaDesignado": anterior},
+            {"patologistaDesignado": novo},
+        )
+        return await self.provider.buscar_caso(numero) or caso
+
     async def registrar_nao_conformidade(
         self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
     ) -> dict[str, Any]:

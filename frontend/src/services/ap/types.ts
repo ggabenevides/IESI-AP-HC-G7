@@ -115,6 +115,8 @@ export interface CasoService {
   cancelar(numeroInterno: string, motivo: string, usuario: Responsavel): Promise<CasoAp>;
   cancelarIhq(codigoInternoIhq: string, motivo: string, usuario: Responsavel): Promise<CasoAp>;
   registrarAcionamentoPlantao(numeroInterno: string, usuario: Responsavel): Promise<CasoAp>;
+  listarPatologistasElegiveis(): Promise<Responsavel[]>;
+  designarPatologista(numeroInterno: string, patologistaLogin: string, usuario: Responsavel): Promise<CasoAp>;
   /**
    * Busca casos cadastrados por número interno, código da solicitação AGHU, prontuário ou nome do paciente
    * (por trecho, sem diferenciar maiúsculas/minúsculas e acentos).

@@ -88,6 +88,9 @@ export const casoServiceHttp: CasoService = {
     requisicao(() => api.post('/api/ap/ihqs/cancelamento', { codigoInternoIhq, motivo })),
   registrarAcionamentoPlantao: (numeroInterno: string, _usuario: Responsavel) =>
     requisicao(() => api.post('/api/ap/casos/acionamentos-plantao', { numeroInterno })),
+  listarPatologistasElegiveis: () => requisicao(() => api.get('/api/ap/patologistas-elegiveis')),
+  designarPatologista: (numeroInterno: string, patologistaLogin: string, _usuario: Responsavel) =>
+    requisicao(() => api.patch('/api/ap/casos/patologista', { numeroInterno, patologistaLogin })),
   buscar: (termo: string, limite: number) =>
     requisicao(() => api.get('/api/ap/casos/busca', { params: { termo, limite } })),
 };

@@ -51,8 +51,16 @@
             </span>
           </div>
 
-          <!-- Ações: Não conformidade, Cancelar caso, Imprimir -->
+          <!-- Ações: Não conformidade, Cancelar caso, Designar patologista, Imprimir -->
           <div class="flex flex-wrap gap-2">
+            <Button
+              v-if="ativo && authStore.hasPermission('casos:designar_patologista')"
+              variant="secondary"
+              @click="abrirModalPatologista"
+            >
+              <UserIcon class="h-5 w-5 mr-2" aria-hidden="true" />
+              {{ caso.patologistaDesignado ? 'Alterar patologista' : 'Designar patologista' }}
+            </Button>
             <Button v-if="ativo && authStore.hasPermission('recepcao:registrar_nao_conformidade')" variant="danger" @click="ncAberta = true">
               <ExclamationTriangleIcon class="h-5 w-5 mr-2" aria-hidden="true" /> Não conformidade
             </Button>
@@ -76,6 +84,12 @@
           <span>{{ caso.solicitacao.nomePaciente }} · Pront. {{ caso.solicitacao.prontuario || NAO_INFORMADO }}</span>
           <span>Material: {{ resumoMaterial(caso.solicitacao) }}</span>
           <span>Entrada: {{ formatarDataHora(caso.dataEntradaSap) }}</span>
+          <span class="inline-flex items-center gap-1.5">
+            <strong>Patologista:</strong>
+            <template v-if="caso.patologistaDesignado">{{ caso.patologistaDesignado.nome }}</template>
+            <Badge v-else-if="ativo" variant="warning" size="sm">Pendente de designação</Badge>
+            <template v-else>—</template>
+          </span>
         </p>
 
         <Alert v-if="caso.casoOrigem" variant="info" title="Caso de origem">
@@ -519,6 +533,43 @@
         :incluir-laudo="authStore.hasPermission('ficha:imprimir_laudo')"
         @close="previaImpressaoAberta = false"
       />
+      <Modal :show="modalPatologistaAberto" size="md" :close-on-backdrop="false" @close="fecharModalPatologista">
+        <template #header>
+          {{ caso.patologistaDesignado ? 'Alterar patologista responsável' : 'Designar patologista responsável' }}
+        </template>
+        <form id="form-designar-patologista" class="space-y-3" novalidate @submit.prevent="confirmarDesignacaoPatologista">
+          <p class="text-sm text-gray-600">
+            Selecione o patologista preceptor responsável pelo caso <strong class="whitespace-nowrap">{{ caso.numeroInterno }}</strong>.
+            A alteração pode ser feita em qualquer etapa ativa e fica registrada no histórico e na auditoria.
+          </p>
+          <p v-if="caso.patologistaDesignado" class="text-xs text-gray-500">
+            Patologista atual: <strong>{{ caso.patologistaDesignado.nome }}</strong>
+          </p>
+          <div>
+            <label for="detalhe-patologista-select" class="form-label">Patologista preceptor *</label>
+            <SelectBusca
+              id="detalhe-patologista-select"
+              v-model="patologistaSelecionado"
+              :opcoes="opcoesPatologistas"
+              rotulo="Patologista preceptor"
+              placeholder="Selecione um patologista"
+              :disabled="carregandoPatologistas || salvandoPatologista"
+            />
+            <p v-if="erroPatologista" class="mt-1 text-sm text-paper-danger-strong">{{ erroPatologista }}</p>
+          </div>
+        </form>
+        <template #footer>
+          <Button variant="secondary" :disabled="salvandoPatologista" @click="fecharModalPatologista">Cancelar</Button>
+          <Button
+            type="submit"
+            form="form-designar-patologista"
+            :loading="salvandoPatologista"
+            :disabled="carregandoPatologistas || !patologistaSelecionado"
+          >
+            Salvar designação
+          </Button>
+        </template>
+      </Modal>
     </template>
   </div>
 </template>
@@ -535,6 +586,7 @@ import {
   ExclamationTriangleIcon,
   LockClosedIcon,
   PrinterIcon,
+  UserIcon,
   XCircleIcon,
 } from '@heroicons/vue/24/outline';
 import Badge from '../../components/Badge.vue';
@@ -542,6 +594,7 @@ import Alert from '../../components/Alert.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import Modal from '../../components/Modal.vue';
+import SelectBusca from '../../components/SelectBusca.vue';
 import Tabs, { type TabItem } from '../../components/Tabs.vue';
 import DadosSolicitacao from '../../components/ap/DadosSolicitacao.vue';
 import NaoConformidadeModal from '../../components/ap/NaoConformidadeModal.vue';
@@ -604,6 +657,54 @@ const baixandoDocumentoId = ref<number | null>(null);
 const previaImpressaoAberta = ref(false);
 const tipoImpressao = ref<TipoImpressao>('ETIQUETAS');
 const selecaoEtiquetasMateriais = ref<string[] | null>(null);
+const modalPatologistaAberto = ref(false);
+const patologistaSelecionado = ref<string>('');
+const carregandoPatologistas = ref(false);
+const salvandoPatologista = ref(false);
+const erroPatologista = ref('');
+
+const opcoesPatologistas = computed(() =>
+  casosStore.patologistasElegiveis.map((p) => ({ valor: p.login, rotulo: `${p.nome} (${p.login})` })),
+);
+
+const abrirModalPatologista = async () => {
+  erroPatologista.value = '';
+  patologistaSelecionado.value = caso.value?.patologistaDesignado?.login ?? '';
+  modalPatologistaAberto.value = true;
+  carregandoPatologistas.value = true;
+  try {
+    await casosStore.listarPatologistasElegiveis();
+  } catch (e) {
+    erroPatologista.value = mensagemDeErro(e, 'Não foi possível carregar os patologistas elegíveis.');
+  } finally {
+    carregandoPatologistas.value = false;
+  }
+};
+
+const fecharModalPatologista = () => {
+  if (salvandoPatologista.value) return;
+  modalPatologistaAberto.value = false;
+  erroPatologista.value = '';
+};
+
+const confirmarDesignacaoPatologista = async () => {
+  if (!caso.value) return;
+  if (!patologistaSelecionado.value) {
+    erroPatologista.value = 'Selecione um patologista preceptor.';
+    return;
+  }
+  salvandoPatologista.value = true;
+  erroPatologista.value = '';
+  try {
+    const atualizado = await casosStore.designarPatologista(caso.value.numeroInterno, patologistaSelecionado.value);
+    toast.success(`Patologista designado: ${atualizado.patologistaDesignado?.nome ?? patologistaSelecionado.value}.`);
+    modalPatologistaAberto.value = false;
+  } catch (e) {
+    erroPatologista.value = mensagemDeErro(e, 'Não foi possível designar o patologista.');
+  } finally {
+    salvandoPatologista.value = false;
+  }
+};
 
 const STATUS_IHQ_BLOQUEADOS_CANCELAMENTO: StatusExameIhq[] = ['CANCELADA', 'RESULTADO_REGISTRADO', 'RETORNADA_MICROSCOPIA'];
 
@@ -772,6 +873,10 @@ const camposResumo = computed(() => {
     { rotulo: 'Procedimento', valor: c.procedimento || NAO_INFORMADO },
     { rotulo: 'Quantidade de amostras', valor: String(c.quantidade) },
     { rotulo: 'Responsável pela entrada', valor: c.responsavelEntrada.nome },
+    {
+      rotulo: 'Patologista designado',
+      valor: c.patologistaDesignado?.nome ?? (casoEstaAtivo(c.status) ? 'Pendente de designação' : '—'),
+    },
     { rotulo: 'Solicitação AGHU', valor: c.solicitacao.codigoSolicitacao },
   ];
 });
