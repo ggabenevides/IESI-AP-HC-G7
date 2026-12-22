@@ -125,7 +125,13 @@
                 </span>
               </div>
               <span class="text-xs text-gray-500">
-                <template v-if="rodada.iniciadaEm">Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}</template>
+                <template v-if="rodada.viaExecucao === 'EXTERNA' && rodada.enviadaEm">
+                  Enviada {{ formatarDataHora(rodada.enviadaEm) }}
+                </template>
+                <template v-else-if="rodada.iniciadaEm">
+                  Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}
+                </template>
+                <template v-if="rodada.recebidaEm"> · Recebida {{ formatarDataHora(rodada.recebidaEm) }}</template>
                 <template v-if="rodada.concluidaEm"> · Concluída {{ formatarDataHora(rodada.concluidaEm) }}</template>
               </span>
             </header>
@@ -265,16 +271,108 @@
               <p v-if="rodada.observacao" class="mt-2 text-sm text-gray-600">
                 <strong>Observação:</strong> {{ rodada.observacao }}
               </p>
+
+              <!-- Documentos PDF anexados à rodada -->
+              <div v-if="(rodada.documentos?.length ?? 0) > 0" class="mt-3 rounded-md border border-gray-200 bg-white p-3">
+                <p class="text-xs font-bold uppercase text-gray-500">Resultado externo anexado (PDF)</p>
+                <ul class="mt-2 space-y-2">
+                  <li
+                    v-for="doc in rodada.documentos"
+                    :key="doc.id"
+                    class="flex flex-wrap items-center justify-between gap-2 text-sm"
+                  >
+                    <div class="flex items-center gap-2 min-w-0">
+                      <DocumentArrowDownIcon class="h-4 w-4 shrink-0 text-paper-primary-strong" aria-hidden="true" />
+                      <span class="truncate font-semibold text-gray-900">{{ doc.nomeArquivo }}</span>
+                      <span v-if="doc.tamanhoBytes" class="text-xs text-gray-500">
+                        ({{ formatarTamanhoArquivo(doc.tamanhoBytes) }})
+                      </span>
+                      <span class="text-xs text-gray-500">· {{ formatarDataHora(doc.enviadoEm) }}</span>
+                    </div>
+                    <Button
+                      v-if="authStore.hasPermission('documentos:consultar')"
+                      size="sm"
+                      variant="secondary"
+                      :loading="ocupado === `pdf-${doc.id}`"
+                      :disabled="ocupado !== null"
+                      @click="abrirPdf(doc)"
+                    >
+                      Abrir PDF
+                    </Button>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- Formulário de retorno externo (PDF) para rodadas externas aguardando resultado -->
+              <form
+                v-if="bancada.editavel && rodada.viaExecucao === 'EXTERNA' && rodada.status === 'AGUARDANDO_RESULTADO' && retornosExternos[rodada.id]"
+                class="mt-4 space-y-3 rounded-md border border-paper-warning/40 bg-white p-4"
+                @submit.prevent="enviarRetornoExterno(rodada.id)"
+              >
+                <h5 class="font-bold text-gray-900">Registrar retorno externo (PDF)</h5>
+                <Alert variant="info">
+                  Anexar o PDF do resultado externo no Sistema AP não substitui o anexo oficial do documento no AGHU.
+                </Alert>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label :for="`ihq-retorno-data-${rodada.id}`" class="form-label">Data e hora de recebimento *</label>
+                    <input
+                      :id="`ihq-retorno-data-${rodada.id}`"
+                      v-model="retornosExternos[rodada.id].recebidaEm"
+                      type="datetime-local"
+                      required
+                      class="form-control"
+                      :disabled="ocupado !== null"
+                    />
+                  </div>
+                  <div>
+                    <label :for="`ihq-retorno-pdf-${rodada.id}`" class="form-label">Arquivo do resultado (.pdf) *</label>
+                    <input
+                      :id="`ihq-retorno-pdf-${rodada.id}`"
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      required
+                      class="form-control"
+                      :disabled="ocupado !== null"
+                      @change="(e) => selecionarArquivoRetorno(rodada.id, e)"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label :for="`ihq-retorno-obs-${rodada.id}`" class="form-label">Observação do retorno (opcional)</label>
+                  <input
+                    :id="`ihq-retorno-obs-${rodada.id}`"
+                    v-model="retornosExternos[rodada.id].observacao"
+                    type="text"
+                    class="form-control"
+                    placeholder="Ex.: resultado externo conferido na recepção da IHQ"
+                    :disabled="ocupado !== null"
+                  />
+                </div>
+
+                <div class="flex justify-end">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    :loading="ocupado === `retorno-${rodada.id}`"
+                    :disabled="ocupado !== null"
+                  >
+                    Registrar retorno e concluir rodada {{ rodada.numeroRodada }}
+                  </Button>
+                </div>
+              </form>
             </template>
           </section>
         </div>
 
-        <!-- Nova rodada interna -->
+        <!-- Nova rodada (interna ou envio externo) -->
         <section
           v-if="bancada.editavel"
           class="mt-5 rounded-md border border-paper-primary/30 bg-white p-4"
         >
-          <h4 class="font-bold text-gray-900">Nova rodada interna</h4>
+          <h4 class="font-bold text-gray-900">Nova rodada</h4>
           <Alert v-if="!bancada.blocosDisponiveis.length" variant="warning" class="mt-3">
             O caso de origem <span class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</span> ainda não possui blocos ativos disponíveis para iniciar
             uma rodada de IHQ.
@@ -283,6 +381,56 @@
             As rodadas são sequenciais: conclua a rodada {{ numerosRodadasAbertas }} antes de iniciar outra.
           </p>
           <form v-else class="mt-3 space-y-3" @submit.prevent="criarNovaRodada">
+            <fieldset>
+              <legend class="form-label">Via de execução *</legend>
+              <div class="mt-1 flex flex-wrap gap-2">
+                <label
+                  class="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-semibold"
+                  :class="
+                    novaRodada.viaExecucao === 'INTERNA'
+                      ? 'border-paper-primary bg-paper-primary/10 text-paper-primary-strong'
+                      : 'border-gray-300 bg-gray-50 text-gray-700'
+                  "
+                >
+                  <input
+                    v-model="novaRodada.viaExecucao"
+                    type="radio"
+                    value="INTERNA"
+                    class="text-paper-primary focus:ring-paper-primary"
+                  />
+                  Execução interna
+                </label>
+                <label
+                  class="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-semibold"
+                  :class="
+                    novaRodada.viaExecucao === 'EXTERNA'
+                      ? 'border-paper-warning bg-paper-warning-soft text-paper-warning-strong'
+                      : 'border-gray-300 bg-gray-50 text-gray-700'
+                  "
+                >
+                  <input
+                    v-model="novaRodada.viaExecucao"
+                    type="radio"
+                    value="EXTERNA"
+                    class="text-paper-primary focus:ring-paper-primary"
+                  />
+                  Envio para laboratório externo
+                </label>
+              </div>
+            </fieldset>
+
+            <div v-if="novaRodada.viaExecucao === 'EXTERNA'" class="max-w-xs">
+              <label for="ihq-nova-rodada-envio" class="form-label">Data e hora de envio *</label>
+              <input
+                id="ihq-nova-rodada-envio"
+                v-model="novaRodada.enviadaEm"
+                type="datetime-local"
+                required
+                class="form-control"
+                :disabled="ocupado !== null"
+              />
+            </div>
+
             <div>
               <p class="form-label">Blocos do caso de origem *</p>
               <div class="mt-1 flex flex-wrap gap-2">
@@ -350,7 +498,7 @@
 
             <div class="flex justify-end">
               <Button type="submit" size="sm" :loading="ocupado === 'nova-rodada'" :disabled="ocupado !== null">
-                Iniciar rodada interna
+                {{ novaRodada.viaExecucao === 'EXTERNA' ? 'Registrar envio externo' : 'Iniciar rodada interna' }}
               </Button>
             </div>
           </form>
@@ -414,7 +562,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
-import { ArrowLeftIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { ArrowLeftIcon, DocumentArrowDownIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import Alert from '../../components/Alert.vue';
 import Badge from '../../components/Badge.vue';
 import Button from '../../components/Button.vue';
@@ -429,11 +577,11 @@ import {
   STATUS_EXAME_IHQ,
   STATUS_RODADA_IHQ,
 } from '../../constants/ap';
-import { formatarDataHora } from '../../helpers/formato';
+import { abrirBlobPdf, formatarDataHora, formatarTamanhoArquivo } from '../../helpers/formato';
 import { mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useIhqStore } from '../../stores/ihq';
-import type { AnticorpoRodadaResumo, RodadaIhqResumo } from '../../types/ap';
+import type { AnticorpoRodadaResumo, DocumentoClinico, RodadaIhqResumo } from '../../types/ap';
 
 interface RascunhoAnticorpo {
   anticorpoId: number;
@@ -447,6 +595,18 @@ interface RascunhoRodada {
   blocosSelecionados: string[];
   observacao: string;
   anticorpos: RascunhoAnticorpo[];
+}
+
+interface RascunhoRetornoExterno {
+  recebidaEm: string;
+  observacao: string;
+  arquivo: File | null;
+}
+
+function agoraLocalInput(): string {
+  const agora = new Date();
+  const deslocado = new Date(agora.getTime() - agora.getTimezoneOffset() * 60_000);
+  return deslocado.toISOString().slice(0, 16);
 }
 
 const props = defineProps<{ numero: string }>();
@@ -463,11 +623,16 @@ const ocupado = ref<string | null>(null);
 const observacaoTecnicaFinal = ref('');
 
 const rascunhos = reactive<Record<number, RascunhoRodada>>({});
+const retornosExternos = reactive<Record<number, RascunhoRetornoExterno>>({});
 const novaRodada = reactive<{
+  viaExecucao: 'INTERNA' | 'EXTERNA';
+  enviadaEm: string;
   blocosSelecionados: string[];
   anticorpoIds: number[];
   observacao: string;
 }>({
+  viaExecucao: 'INTERNA',
+  enviadaEm: agoraLocalInput(),
   blocosSelecionados: [],
   anticorpoIds: [],
   observacao: '',
@@ -519,6 +684,9 @@ function sincronizarRascunhos(): void {
   for (const chave of Object.keys(rascunhos)) {
     delete rascunhos[Number(chave)];
   }
+  for (const chave of Object.keys(retornosExternos)) {
+    delete retornosExternos[Number(chave)];
+  }
   if (!bancada.value) return;
   for (const rodada of bancada.value.rodadas) {
     if (rodadaEditavel(rodada)) {
@@ -534,6 +702,13 @@ function sincronizarRascunhos(): void {
         })),
       };
     }
+    if (bancada.value.editavel && rodada.viaExecucao === 'EXTERNA' && rodada.status === 'AGUARDANDO_RESULTADO') {
+      retornosExternos[rodada.id] = {
+        recebidaEm: agoraLocalInput(),
+        observacao: '',
+        arquivo: null,
+      };
+    }
   }
   observacaoTecnicaFinal.value = bancada.value.exame.observacaoTecnica ?? '';
   if (!novaRodada.blocosSelecionados.length && bancada.value.blocosDisponiveis.length === 1) {
@@ -545,6 +720,8 @@ async function recarregar(): Promise<void> {
   carregando.value = true;
   erroCarga.value = null;
   erroAcao.value = null;
+  novaRodada.viaExecucao = 'INTERNA';
+  novaRodada.enviadaEm = agoraLocalInput();
   novaRodada.blocosSelecionados = [];
   novaRodada.anticorpoIds = [];
   novaRodada.observacao = '';
@@ -614,20 +791,92 @@ async function criarNovaRodada(): Promise<void> {
     toast.error(erroAcao.value);
     return;
   }
+  if (novaRodada.viaExecucao === 'EXTERNA' && !novaRodada.enviadaEm.trim()) {
+    erroAcao.value = 'Informe a data e hora de envio para o laboratório externo.';
+    toast.error(erroAcao.value);
+    return;
+  }
   ocupado.value = 'nova-rodada';
   try {
-    const res = await store.criarRodada({
-      codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
-      blocosSelecionados: [...novaRodada.blocosSelecionados],
-      anticorpoIds: [...novaRodada.anticorpoIds],
-      observacao: novaRodada.observacao.trim() || null,
-    });
+    const res =
+      novaRodada.viaExecucao === 'EXTERNA'
+        ? await store.criarRodadaExterna({
+            codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
+            blocosSelecionados: [...novaRodada.blocosSelecionados],
+            anticorpoIds: [...novaRodada.anticorpoIds],
+            enviadaEm: new Date(novaRodada.enviadaEm).toISOString(),
+            observacao: novaRodada.observacao.trim() || null,
+          })
+        : await store.criarRodada({
+            codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
+            blocosSelecionados: [...novaRodada.blocosSelecionados],
+            anticorpoIds: [...novaRodada.anticorpoIds],
+            observacao: novaRodada.observacao.trim() || null,
+          });
     novaRodada.anticorpoIds = [];
     novaRodada.observacao = '';
+    novaRodada.enviadaEm = agoraLocalInput();
     sincronizarRascunhos();
-    toast.success(`Rodada ${res.rodada.numeroRodada} iniciada.`);
+    toast.success(
+      novaRodada.viaExecucao === 'EXTERNA'
+        ? `Rodada ${res.rodada.numeroRodada} enviada para laboratório externo.`
+        : `Rodada ${res.rodada.numeroRodada} iniciada.`,
+    );
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
+  } finally {
+    ocupado.value = null;
+  }
+}
+
+function selecionarArquivoRetorno(rodadaId: number, evento: Event): void {
+  const input = evento.target as HTMLInputElement | null;
+  if (!retornosExternos[rodadaId]) return;
+  retornosExternos[rodadaId].arquivo = input?.files?.[0] ?? null;
+}
+
+async function enviarRetornoExterno(rodadaId: number): Promise<void> {
+  if (!bancada.value || !retornosExternos[rodadaId]) return;
+  const form = retornosExternos[rodadaId];
+  erroAcao.value = null;
+  if (!form.recebidaEm.trim()) {
+    erroAcao.value = 'Informe a data e hora de recebimento do resultado externo.';
+    toast.error(erroAcao.value);
+    return;
+  }
+  if (!form.arquivo) {
+    erroAcao.value = 'Selecione o arquivo PDF do resultado externo.';
+    toast.error(erroAcao.value);
+    return;
+  }
+  ocupado.value = `retorno-${rodadaId}`;
+  try {
+    const res = await store.registrarRetornoExterno({
+      codigoInternoIhq: bancada.value.exame.codigoInternoIhq,
+      rodadaId,
+      recebidaEm: new Date(form.recebidaEm).toISOString(),
+      observacao: form.observacao.trim() || null,
+      arquivo: form.arquivo,
+    });
+    sincronizarRascunhos();
+    toast.success(`Retorno externo registrado e Rodada ${res.rodada.numeroRodada} concluída.`);
+  } catch (erro) {
+    erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
+  } finally {
+    ocupado.value = null;
+  }
+}
+
+async function abrirPdf(doc: DocumentoClinico): Promise<void> {
+  erroAcao.value = null;
+  ocupado.value = `pdf-${doc.id}`;
+  try {
+    const blob = await store.baixarDocumento(doc.id);
+    abrirBlobPdf(blob, doc.nomeArquivo);
+  } catch (erro) {
+    erroAcao.value = mensagemDeErro(erro, 'Não foi possível abrir o arquivo PDF.');
     toast.error(erroAcao.value);
   } finally {
     ocupado.value = null;

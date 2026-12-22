@@ -107,3 +107,26 @@ export function rotuloEsperaDias(iso: string, referencia = new Date()): string {
   if (dias === 0) return 'hoje';
   return `há ${dias} ${dias === 1 ? 'dia' : 'dias'}`;
 }
+
+/** Formata tamanho de arquivo em bytes para exibição legível (ex.: "142 KB", "1,4 MB"). */
+export function formatarTamanhoArquivo(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}
+
+/** Abre um Blob PDF autenticado em nova aba com fallback para download em caso de bloqueio de pop-up. */
+export function abrirBlobPdf(blob: Blob, nomeArquivo: string): void {
+  const url = URL.createObjectURL(blob);
+  const janela = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!janela) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = nomeArquivo || 'documento.pdf';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

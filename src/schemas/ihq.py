@@ -33,6 +33,17 @@ class CriarRodadaIhqInput(PayloadRecepcao):
     observacao: str | None = Field(default=None, max_length=2000)
 
 
+class CriarRodadaExternaIhqInput(PayloadRecepcao):
+    """Envio de rodada terceirizada sob o mesmo código `IH-XXXX/AA` (laboratório opcional)."""
+
+    codigo_interno_ihq: str = Field(min_length=1, max_length=40)
+    blocos_selecionados: list[str] = Field(default_factory=list)
+    anticorpo_ids: list[int] = Field(default_factory=list)
+    enviada_em: str = Field(min_length=1, max_length=40)
+    laboratorio_externo_id: int | None = Field(default=None, ge=1)
+    observacao: str | None = Field(default=None, max_length=2000)
+
+
 class AnticorpoRodadaEdicaoInput(PayloadRecepcao):
     """Atualização técnica de um anticorpo na rodada (sem campo diagnóstico positivo/negativo)."""
 

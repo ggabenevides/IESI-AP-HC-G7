@@ -919,6 +919,22 @@ export interface AnticorpoRodadaResumo {
   status: 'SOLICITADO' | 'EXECUTADO' | 'PENDENTE' | 'CANCELADO';
 }
 
+export interface DocumentoClinico {
+  id: number;
+  casoNumero: string;
+  solicitacaoComplementarId: number | null;
+  rodadaIhqId: number | null;
+  casoEtapaId: number | null;
+  tipoDocumento: string;
+  nomeArquivo: string;
+  mimeType: string;
+  tamanhoBytes: number | null;
+  hashSha256: string | null;
+  enviadoPor: Responsavel;
+  enviadoEm: string;
+  removidoEm: string | null;
+}
+
 export interface RodadaIhqResumo {
   id: number;
   codigoInternoIhq: string;
@@ -937,6 +953,7 @@ export interface RodadaIhqResumo {
   criadoEm: string;
   atualizadoEm: string;
   anticorpos: AnticorpoRodadaResumo[];
+  documentos?: DocumentoClinico[];
 }
 
 /** Linha da fila da IHQ: unidade de trabalho por exame (`IH-XXXX/26`). */
@@ -1050,6 +1067,23 @@ export interface CriarRodadaIhqInput {
   observacao?: string | null;
 }
 
+export interface CriarRodadaExternaIhqInput {
+  codigoInternoIhq: string;
+  blocosSelecionados: string[];
+  anticorpoIds: number[];
+  enviadaEm: string;
+  laboratorioExternoId?: number | null;
+  observacao?: string | null;
+}
+
+export interface RegistrarRetornoExternoIhqInput {
+  codigoInternoIhq: string;
+  rodadaId: number;
+  recebidaEm: string;
+  observacao?: string | null;
+  arquivo: File;
+}
+
 export interface AnticorpoRodadaEdicaoInput {
   anticorpoId: number;
   status: AnticorpoRodadaResumo['status'];
@@ -1079,6 +1113,10 @@ export interface ConcluirExameIhqInput {
 export interface ResultadoRodadaIhq {
   rodada: RodadaIhqResumo;
   bancada: BancadaIhq;
+}
+
+export interface ResultadoRetornoExternoIhq extends ResultadoRodadaIhq {
+  documento: DocumentoClinico;
 }
 
 export interface ResultadoConclusaoIhq {

@@ -4,19 +4,19 @@ Registra decisões provisórias e alinhamentos pendentes do módulo de IHQ (Dupl
 
 | ID | Assunto | Situação |
 | --- | --- | --- |
-| IHQ-D01 | Independência do status do HP durante a IHQ | PROVISÓRIA (aguarda pergunta 3 ao SAP) |
+| IHQ-D01 | Independência do status do HP durante a IHQ | DECIDIDA (confirmada pelo HC em 21/12) |
 | IHQ-D02 | Vínculo de ocorrências `IHQ` via `ap_casos_etapa.codigo_interno_ihq` | DECIDIDA |
 | IHQ-D03 | Leitura de `tipoItem`/`origem` no `payload` de `ap_itens_material` em lote | DECIDIDA (alinhar promoção futura com Dupla A) |
 | IHQ-D04 | Separação técnica (bancada IHQ) × médica (laudo próprio da IHQ) | PROVISÓRIA (aguarda perguntas 1 e 2 ao SAP) |
 | IHQ-D05 | Módulo genérico `/api/ap/documentos` com `documentos:consultar` | PROVISÓRIA (aguarda pergunta 10 ao SAP) |
-| IHQ-D06 | `IH-0002/26` da demo bloqueada para conclusão até o fluxo externo | DECIDIDA (até `IHQ-0004`) |
+| IHQ-D06 | `IH-0002/26` da demo liberada via fluxo externo com PDF (`add-ihq-external-lab`) | DECIDIDA (concluída em `IHQ-0004`) |
 | IHQ-D07 | Rodadas sequenciais e chegada condicionada a bloco ativo do HP | DECIDIDA (cards IHQ-0002/0003/0005) |
 | IHQ-D08 | Cancelamento encerra rodadas abertas e a ocorrência `IHQ` | DECIDIDA |
 | IHQ-D09 | Gestão de catálogos vivos (Anticorpos e Colorações Especiais) exclusiva da Coordenação, sem CRUD de laboratórios externos | DECIDIDA (decisão oficial do HC em 21/12, card IHQ-0006) |
 
 ## Detalhamento das decisões IHQ-D06 a IHQ-D09
 
-- **IHQ-D06:** a rodada externa de `IH-0002/26` permanece `AGUARDANDO_RESULTADO`, e a conclusão técnica responde `422` enquanto houver rodada aberta. O recebimento do resultado externo, com anexo do PDF, pertence a `add-ihq-external-lab` (`IHQ-0004`). Até lá, roteiros de teste não devem tentar concluir `IH-0002/26`. O caso `HP-0006/26` já segue na fila da Microscopia (IHQ-D01).
+- **IHQ-D06:** *(Encerrada em `add-ihq-external-lab` / `IHQ-0004`)* — o envio externo (`POST /api/ap/ihq/rodadas/externa`, com `laboratorioExternoId` opcional conforme decisão oficial do HC em 21/12) e o registro de retorno externo com anexo PDF (`POST /api/ap/ihq/rodadas/retorno-externo`) concluem rodadas externas em `AGUARDANDO_RESULTADO`, transitando o exame para `RESULTADO_RECEBIDO` e liberando a conclusão técnica (inclusive de `IH-0002/26`). O caso `HP-0006/26` permanece independente na fila da Microscopia (IHQ-D01 confirmada em 21/12).
 - **IHQ-D07:**
   - nova rodada só pode ser criada sem outra rodada aberta (`422`);
   - a chegada de IHQ `SOLICITADA` exige bloco ativo do caso de origem (`409` "aguardando blocos do HP");

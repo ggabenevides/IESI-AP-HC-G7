@@ -22,6 +22,7 @@ import type {
   ConcluirMacroscopiaInput,
   ConcluirRodadaIhqInput,
   ConfirmarEntradaInput,
+  CriarRodadaExternaIhqInput,
   CriarRodadaIhqInput,
   DevolucaoDetalhada,
   ExameIhq,
@@ -42,6 +43,7 @@ import type {
   NovaLaminaInput,
   NovoCasseteInput,
   RegistrarNaoConformidadeInput,
+  RegistrarRetornoExternoIhqInput,
   RegistroMacroscopia,
   RegistroMacroscopiaInput,
   Responsavel,
@@ -50,6 +52,7 @@ import type {
   ResultadoChegadaMacroscopia,
   ResultadoConclusaoIhq,
   ResultadoNaoConformidadeMacroscopia,
+  ResultadoRetornoExternoIhq,
   ResultadoRodadaIhq,
   SituacaoDevolucao,
   SituacaoFilaMacroscopia,
@@ -206,6 +209,15 @@ export interface IhqService {
   obterBancada(codigoInternoIhq: string): Promise<BancadaIhq>;
   /** Cria rodada interna `EM_EXECUCAO` sob o mesmo código `IH-XXXX/AA`. */
   criarRodada(input: CriarRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
+  /** Envia rodada terceirizada `AGUARDANDO_RESULTADO` (sem exigir seleção de laboratório). */
+  criarRodadaExterna(input: CriarRodadaExternaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
+  /** Registra retorno externo com PDF validado e conclui a rodada externa. */
+  registrarRetornoExterno(
+    input: RegistrarRetornoExternoIhqInput,
+    usuario: Responsavel,
+  ): Promise<ResultadoRetornoExternoIhq>;
+  /** Baixa um documento clínico autenticado (`/api/ap/documentos/{id}/download`) como Blob. */
+  baixarDocumento(documentoId: number): Promise<Blob>;
   /** Edita rodada interna `EM_EXECUCAO`, com remoção lógica de anticorpos. */
   atualizarRodada(input: AtualizarRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
   /** Fecha rodada interna exigindo >= 1 anticorpo EXECUTADO e nenhum pendente. */

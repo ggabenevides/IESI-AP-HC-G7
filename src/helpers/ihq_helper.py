@@ -1,7 +1,13 @@
 """Máquina de estados, regras de precedência e validações puras de Imuno-histoquímica."""
 
 from collections.abc import Collection, Mapping, Sequence
+from datetime import date, datetime
+from pathlib import Path
 from typing import Any
+
+
+PDF_MAGIC_HEADER = b"%PDF-"
+PDF_MIME_TYPE = "application/pdf"
 
 
 STATUS_EXAME_IHQ = (
@@ -151,3 +157,53 @@ def resumo_anticorpos_rodadas(rodadas: Sequence[Mapping[str, Any]]) -> list[str]
                 vistos.add(nome)
                 nomes.append(nome)
     return nomes
+
+
+def normalizar_data_hora_iso(valor: str | None, campo: str) -> str:
+    """Valida data (`YYYY-MM-DD`) ou data/hora ISO-8601 e devolve string normalizada."""
+    texto = str(valor or "").strip()
+    if not texto:
+        raise ValueError(f"Informe uma data válida em {campo}.")
+    candidato = texto.replace("Z", "+00:00")
+    try:
+        datetime.fromisoformat(candidato)
+        return texto
+    except ValueError:
+        try:
+            date.fromisoformat(texto)
+            return texto
+        except ValueError as erro:
+            raise ValueError(f"Data/hora inválida em {campo}: '{texto}'.") from erro
+
+
+def validar_pdf_upload(
+    nome_arquivo: str | None,
+    mime_type: str | None,
+    conteudo: bytes,
+    tamanho_maximo: int,
+) -> str:
+    """Valida extensão `.pdf`, MIME `application/pdf`, assinatura `%PDF-` e limite de tamanho."""
+    nome_bruto = str(nome_arquivo or "").strip()
+    nome_seguro = Path(nome_bruto.replace("\\", "/")).name
+    if not nome_seguro or not nome_seguro.lower().endswith(".pdf"):
+        raise ValueError("O arquivo do resultado externo deve ter extensão .pdf.")
+
+    mime_base = str(mime_type or "").split(";", 1)[0].strip().lower()
+    if mime_base != PDF_MIME_TYPE:
+        raise ValueError("O arquivo enviado deve possuir tipo MIME application/pdf.")
+
+    tamanho = len(conteudo)
+    if tamanho == 0:
+        raise ValueError("O arquivo PDF enviado está vazio.")
+    if tamanho > tamanho_maximo:
+        limite_mb = tamanho_maximo / (1024 * 1024)
+        raise ValueError(
+            f"O arquivo PDF excede o limite máximo permitido ({limite_mb:.1f} MB)."
+        )
+
+    if not conteudo.startswith(PDF_MAGIC_HEADER):
+        raise ValueError(
+            "O arquivo enviado não possui assinatura binária válida de documento PDF (%PDF-)."
+        )
+
+    return nome_seguro

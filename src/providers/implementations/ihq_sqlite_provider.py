@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 from ...helpers.caso_etapa_helper import STATUS_ATIVOS
 from ...helpers.ihq_helper import STATUS_RODADA_ABERTAS, TIPOS_BLOCO_IHQ
 from ...models.ap_caso_etapa import ApCasoEtapa
+from ...models.ap_documento import ApDocumento
 from ...models.ap_ihq import (
     ApAnticorpo,
     ApLaboratorioExterno,
@@ -72,6 +73,25 @@ def _anticorpo_payload(registro: ApAnticorpo) -> dict[str, Any]:
         "criadoEm": registro.criado_em,
         "atualizadoPor": json.loads(registro.atualizado_por),
         "atualizadoEm": registro.atualizado_em,
+    }
+
+
+def _documento_payload(registro: ApDocumento) -> dict[str, Any]:
+    """Serializa metadados públicos de `ap_documentos` em camelCase, sem `storageKey`."""
+    return {
+        "id": registro.id,
+        "casoNumero": registro.caso_numero,
+        "solicitacaoComplementarId": registro.solicitacao_complementar_id,
+        "rodadaIhqId": registro.rodada_ihq_id,
+        "casoEtapaId": registro.caso_etapa_id,
+        "tipoDocumento": registro.tipo_documento,
+        "nomeArquivo": registro.nome_arquivo,
+        "mimeType": registro.mime_type,
+        "tamanhoBytes": registro.tamanho_bytes,
+        "hashSha256": registro.hash_sha256,
+        "enviadoPor": json.loads(registro.enviado_por),
+        "enviadoEm": registro.enviado_em,
+        "removidoEm": registro.removido_em,
     }
 
 
@@ -169,6 +189,13 @@ class IhqSqliteProvider(IhqProviderInterface):
         resultado = await self.session.execute(consulta)
         return [_laboratorio_payload(item) for item in resultado.scalars().all()]
 
+    async def buscar_laboratorio_externo(
+        self, laboratorio_id: int
+    ) -> dict[str, Any] | None:
+        """Retorna um laboratório externo pelo identificador ou None."""
+        registro = await self.session.get(ApLaboratorioExterno, int(laboratorio_id))
+        return _laboratorio_payload(registro) if registro is not None else None
+
     async def listar_rodadas(self, codigo_interno_ihq: str) -> list[dict[str, Any]]:
         """Lista as rodadas de um exame IHQ específico."""
         codigo = codigo_interno_ihq.strip().upper()
@@ -227,6 +254,19 @@ class IhqSqliteProvider(IhqProviderInterface):
                 }
             )
 
+        documentos_result = await self.session.execute(
+            select(ApDocumento)
+            .where(
+                ApDocumento.rodada_ihq_id.in_(rodada_ids),
+                ApDocumento.removido_em.is_(None),
+            )
+            .order_by(ApDocumento.id.asc())
+        )
+        documentos_por_rodada: dict[int, list[dict[str, Any]]] = {rid: [] for rid in rodada_ids}
+        for doc in documentos_result.scalars().all():
+            if doc.rodada_ihq_id is not None:
+                documentos_por_rodada[doc.rodada_ihq_id].append(_documento_payload(doc))
+
         for rodada, lab_nome in linhas_rodadas:
             por_exame.setdefault(rodada.codigo_interno_ihq, []).append(
                 {
@@ -249,6 +289,7 @@ class IhqSqliteProvider(IhqProviderInterface):
                     "criadoEm": rodada.criado_em,
                     "atualizadoEm": rodada.atualizado_em,
                     "anticorpos": anticorpos_por_rodada.get(rodada.id, []),
+                    "documentos": documentos_por_rodada.get(rodada.id, []),
                 }
             )
         return por_exame
@@ -493,6 +534,57 @@ class IhqSqliteProvider(IhqProviderInterface):
             raise RuntimeError(f"Rodada {rodada.id} não foi encontrada após criação.")
         return criada
 
+    async def criar_rodada_externa(
+        self,
+        *,
+        codigo_interno_ihq: str,
+        numero_rodada: int,
+        blocos_selecionados: Sequence[str],
+        anticorpo_ids: Sequence[int],
+        responsavel: dict[str, str],
+        enviada_em: str,
+        agora: str,
+        laboratorio_externo_id: int | None = None,
+        observacao: str | None = None,
+    ) -> dict[str, Any]:
+        """Insere rodada externa `AGUARDANDO_RESULTADO` e anticorpos `EXTERNO`/`PENDENTE`."""
+        codigo = codigo_interno_ihq.strip().upper()
+        rodada = ApRodadaIhq(
+            codigo_interno_ihq=codigo,
+            numero_rodada=numero_rodada,
+            via_execucao="EXTERNA",
+            laboratorio_externo_id=laboratorio_externo_id,
+            blocos_selecionados=_dump(list(blocos_selecionados)),
+            status="AGUARDANDO_RESULTADO",
+            responsavel=_dump(responsavel),
+            iniciada_em=agora,
+            enviada_em=enviada_em,
+            recebida_em=None,
+            concluida_em=None,
+            observacao=observacao,
+            criado_em=agora,
+            atualizado_em=agora,
+        )
+        self.session.add(rodada)
+        await self.session.flush()
+
+        for anticorpo_id in anticorpo_ids:
+            self.session.add(
+                ApRodadaIhqAnticorpo(
+                    rodada_ihq_id=rodada.id,
+                    anticorpo_id=int(anticorpo_id),
+                    disponibilidade_verificada="EXTERNO",
+                    observacao_tecnica=None,
+                    status="PENDENTE",
+                    removido_em=None,
+                )
+            )
+        await self.session.flush()
+        criada = await self.buscar_rodada(rodada.id)
+        if criada is None:
+            raise RuntimeError(f"Rodada externa {rodada.id} não foi encontrada após criação.")
+        return criada
+
     async def atualizar_rodada_interna(
         self,
         *,
@@ -591,6 +683,52 @@ class IhqSqliteProvider(IhqProviderInterface):
         )
         if resultado.rowcount != 1:
             return None
+        rodada = await self.session.get(ApRodadaIhq, rodada_id)
+        if rodada is not None:
+            await self.session.refresh(rodada)
+        return await self.buscar_rodada(rodada_id)
+
+    async def concluir_rodada_externa(
+        self,
+        *,
+        rodada_id: int,
+        recebida_em: str,
+        agora: str,
+        observacao: str | None = None,
+        atualizar_observacao: bool = False,
+    ) -> dict[str, Any] | None:
+        """Transita rodada externa `AGUARDANDO_RESULTADO` -> `CONCLUIDA` e marca anticorpos ativos como `EXECUTADO`."""
+        valores: dict[str, Any] = {
+            "status": "CONCLUIDA",
+            "recebida_em": recebida_em,
+            "concluida_em": agora,
+            "atualizado_em": agora,
+        }
+        if atualizar_observacao:
+            valores["observacao"] = observacao
+        resultado = await self.session.execute(
+            update(ApRodadaIhq)
+            .where(
+                ApRodadaIhq.id == rodada_id,
+                ApRodadaIhq.via_execucao == "EXTERNA",
+                ApRodadaIhq.status == "AGUARDANDO_RESULTADO",
+            )
+            .values(**valores)
+        )
+        if resultado.rowcount != 1:
+            return None
+
+        # Marca como EXECUTADO todos os anticorpos ativos não cancelados (cobre PENDENTE e SOLICITADO legado).
+        await self.session.execute(
+            update(ApRodadaIhqAnticorpo)
+            .where(
+                ApRodadaIhqAnticorpo.rodada_ihq_id == rodada_id,
+                ApRodadaIhqAnticorpo.removido_em.is_(None),
+                ApRodadaIhqAnticorpo.status != "CANCELADO",
+            )
+            .values(status="EXECUTADO")
+        )
+        await self.session.flush()
         rodada = await self.session.get(ApRodadaIhq, rodada_id)
         if rodada is not None:
             await self.session.refresh(rodada)

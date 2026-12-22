@@ -304,7 +304,13 @@
                           </Badge>
                         </div>
                         <span class="text-xs text-gray-500">
-                          <template v-if="rodada.iniciadaEm">Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}</template>
+                          <template v-if="rodada.viaExecucao === 'EXTERNA' && rodada.enviadaEm">
+                            Enviada {{ formatarDataHora(rodada.enviadaEm) }}
+                          </template>
+                          <template v-else-if="rodada.iniciadaEm">
+                            Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}
+                          </template>
+                          <template v-if="rodada.recebidaEm"> · Recebida {{ formatarDataHora(rodada.recebidaEm) }}</template>
                           <template v-if="rodada.concluidaEm"> · Concluída {{ formatarDataHora(rodada.concluidaEm) }}</template>
                         </span>
                       </div>
@@ -322,6 +328,33 @@
                             .join(', ') || 'Nenhum'
                         }}
                       </p>
+                      <div
+                        v-if="(rodada.documentos?.length ?? 0) > 0"
+                        class="mt-2 space-y-1.5 border-t border-gray-200 pt-2"
+                      >
+                        <p class="text-[11px] font-bold uppercase text-gray-500">Resultado externo (PDF)</p>
+                        <div
+                          v-for="doc in rodada.documentos"
+                          :key="doc.id"
+                          class="flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <span class="truncate text-gray-700">
+                            <strong>{{ doc.nomeArquivo }}</strong>
+                            <template v-if="doc.tamanhoBytes"> ({{ formatarTamanhoArquivo(doc.tamanhoBytes) }})</template>
+                            · {{ formatarDataHora(doc.enviadoEm) }}
+                          </span>
+                          <Button
+                            v-if="authStore.hasPermission('documentos:consultar')"
+                            size="sm"
+                            variant="secondary"
+                            :loading="baixandoDocumentoId === doc.id"
+                            :disabled="baixandoDocumentoId !== null"
+                            @click="abrirDocumentoIhq(doc)"
+                          >
+                            Abrir PDF
+                          </Button>
+                        </div>
+                      </div>
                     </li>
                   </ol>
                 </section>
@@ -517,12 +550,12 @@ import {
   rotuloNaoConformidade,
 } from '../../constants/ap';
 import { resumoMaterial, rotuloQuantidadeAmostras } from '../../helpers/aghu';
-import { formatarDataHora, horasDesde, tempoDecorrido } from '../../helpers/formato';
+import { abrirBlobPdf, formatarDataHora, formatarTamanhoArquivo, horasDesde, tempoDecorrido } from '../../helpers/formato';
 import { rotaDoCaso } from '../../helpers/rotas';
-import { macroscopiaService, mensagemDeErro } from '../../services/ap';
+import { ihqService, macroscopiaService, mensagemDeErro } from '../../services/ap';
 import { useCasosStore } from '../../stores/casos';
 import { useAuthStore } from '../../stores/auth';
-import type { CorrecaoLaudoInput, EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
+import type { CorrecaoLaudoInput, DocumentoClinico, EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -544,6 +577,7 @@ const passoCancelamentoIhq = ref<1 | 2>(1);
 const motivoCancelamentoIhq = ref('');
 const erroCancelamentoIhq = ref('');
 const salvandoCancelamentoIhq = ref(false);
+const baixandoDocumentoId = ref<number | null>(null);
 const previaImpressaoAberta = ref(false);
 const tipoImpressao = ref<TipoImpressao>('ETIQUETAS');
 
@@ -600,6 +634,18 @@ const rotuloStatusDerivado = (derivado: ExameDerivadoResumo): string => {
 const abrirPreviaImpressao = (tipo: TipoImpressao) => {
   tipoImpressao.value = tipo;
   previaImpressaoAberta.value = true;
+};
+
+const abrirDocumentoIhq = async (doc: DocumentoClinico) => {
+  baixandoDocumentoId.value = doc.id;
+  try {
+    const blob = await ihqService.baixarDocumento(doc.id);
+    abrirBlobPdf(blob, doc.nomeArquivo);
+  } catch (e) {
+    toast.error(mensagemDeErro(e, 'Não foi possível abrir o arquivo PDF.'));
+  } finally {
+    baixandoDocumentoId.value = null;
+  }
 };
 
 const ativo = computed(() => !!caso.value && casoEstaAtivo(caso.value.status));

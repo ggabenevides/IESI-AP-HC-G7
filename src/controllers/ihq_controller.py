@@ -1,24 +1,32 @@
 """Controller da fila e chegada da bancada de Imuno-histoquímica (`/api/ap/ihq`)."""
 
 from datetime import datetime, timezone
+import hashlib
+from pathlib import Path
 import unicodedata
 from typing import Any
+import uuid
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import settings
 from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra, prefixo_literal_alternativo
 from ..helpers.audit_helper import registrar_auditoria
 from ..helpers.caso_etapa_helper import ler_retorno
 from ..helpers.ihq_helper import (
+    PDF_MIME_TYPE,
     STATUS_ANTICORPO_PENDENTES_CONCLUSAO,
     STATUS_EXAME_ENCERRADOS,
     STATUS_RODADA_ABERTAS,
     derivar_status_exame,
     exame_imutavel,
+    normalizar_data_hora_iso,
     resumo_anticorpos_rodadas,
+    validar_pdf_upload,
 )
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.documento_provider_interface import DocumentoProviderInterface
 from ..providers.interfaces.ihq_provider_interface import IhqProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from ..schemas.ihq import SituacaoFilaIhq
@@ -138,11 +146,13 @@ class IhqController:
         casos: ReceptionProviderInterface,
         etapas: CasoEtapaProviderInterface,
         session: AsyncSession,
+        documentos: DocumentoProviderInterface | None = None,
     ):
         self.ihq = ihq
         self.casos = casos
         self.etapas = etapas
         self.session = session
+        self.documentos = documentos
 
     async def listar_fila(
         self,
@@ -660,6 +670,250 @@ class IhqController:
         )
         return {
             "rodada": await self.ihq.buscar_rodada(rodada["id"]) or rodada,
+            "bancada": await self.obter_bancada(codigo_ihq),
+        }
+
+    async def criar_rodada_externa(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Cria rodada terceirizada `AGUARDANDO_RESULTADO` sem exigir seleção de laboratório."""
+        exame, caso = await self._carregar_exame_e_caso(entrada["codigoInternoIhq"])
+        self._exigir_exame_editavel(exame, caso)
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        blocos = await self._validar_blocos(numero_caso, entrada.get("blocosSelecionados") or [])
+        anticorpo_ids = await self._validar_anticorpos_ativos(entrada.get("anticorpoIds") or [])
+
+        try:
+            enviada_em = normalizar_data_hora_iso(entrada.get("enviadaEm"), "enviadaEm")
+        except ValueError as erro:
+            raise HTTPException(status_code=422, detail=str(erro)) from erro
+
+        laboratorio_id_raw = entrada.get("laboratorioExternoId")
+        laboratorio_id: int | None = None
+        if laboratorio_id_raw is not None:
+            laboratorio_id = int(laboratorio_id_raw)
+            if await self.ihq.buscar_laboratorio_externo(laboratorio_id) is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Laboratório externo {laboratorio_id} não encontrado.",
+                )
+
+        rodadas_atuais = await self.ihq.listar_rodadas(codigo_ihq)
+        abertas = [r for r in rodadas_atuais if r["status"] in STATUS_RODADA_ABERTAS]
+        if abertas:
+            numeros = ", ".join(str(r["numeroRodada"]) for r in abertas)
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Conclua a rodada {numeros} do exame {codigo_ihq} antes de iniciar outra rodada."
+                ),
+            )
+
+        proximo_numero = max((r["numeroRodada"] for r in rodadas_atuais), default=0) + 1
+        responsavel = responsavel_autenticado(usuario)
+        agora = agora_iso()
+        observacao = (
+            str(entrada["observacao"]).strip() or None
+            if entrada.get("observacao") is not None
+            else None
+        )
+        status_anterior = exame["status"]
+
+        rodada = await self.ihq.criar_rodada_externa(
+            codigo_interno_ihq=codigo_ihq,
+            numero_rodada=proximo_numero,
+            blocos_selecionados=blocos,
+            anticorpo_ids=anticorpo_ids,
+            responsavel=responsavel,
+            enviada_em=enviada_em,
+            agora=agora,
+            laboratorio_externo_id=laboratorio_id,
+            observacao=observacao,
+        )
+        todas_rodadas = await self.ihq.listar_rodadas(codigo_ihq)
+        novo_status = derivar_status_exame(
+            status_anterior, todas_rodadas, chegada_registrada=True
+        )
+        await self.ihq.sincronizar_resumo_exame(
+            codigo_ihq,
+            anticorpos=resumo_anticorpos_rodadas(todas_rodadas),
+            novo_status=novo_status,
+        )
+
+        nomes_anticorpos = ", ".join(item["nome"] for item in rodada["anticorpos"])
+        await self.casos.adicionar_historico(
+            numero_caso,
+            _evento_historico(
+                responsavel,
+                "IHQ_RODADA_EXTERNA_ENVIADA",
+                f"Rodada {rodada['numeroRodada']} da IHQ {codigo_ihq} enviada para laboratório externo",
+                f"Blocos: {', '.join(blocos)} · Anticorpos: {nomes_anticorpos}.",
+                setor=SETOR_IHQ,
+                ocorrido_em=agora,
+            ),
+        )
+        await self._auditar_ihq(
+            usuario,
+            ip,
+            "IHQ_RODADA_EXTERNA_ENVIADA",
+            f"rodada_ihq:{rodada['id']}",
+            {"exameStatus": status_anterior},
+            {"exameStatus": novo_status, "rodada": rodada},
+        )
+        return {
+            "rodada": await self.ihq.buscar_rodada(rodada["id"]) or rodada,
+            "bancada": await self.obter_bancada(codigo_ihq),
+        }
+
+    async def registrar_retorno_externo(
+        self,
+        *,
+        codigo_interno_ihq: str,
+        rodada_id: int,
+        recebida_em: str,
+        observacao: str | None,
+        nome_arquivo: str | None,
+        mime_type: str | None,
+        conteudo: bytes,
+        usuario: dict[str, Any],
+        ip: str | None,
+    ) -> dict[str, Any]:
+        """Registra retorno externo com PDF validado, conclui a rodada e limpa disco em rollback."""
+        if self.documentos is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Provedor de documentos clínicos não configurado.",
+            )
+
+        exame, caso = await self._carregar_exame_e_caso(codigo_interno_ihq)
+        self._exigir_exame_editavel(exame, caso)
+        codigo_ihq = exame["codigoInternoIhq"]
+        numero_caso = caso["numeroInterno"]
+
+        anterior = await self.ihq.buscar_rodada(int(rodada_id))
+        if anterior is None or anterior["codigoInternoIhq"] != codigo_ihq:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Rodada {rodada_id} não encontrada para o exame {codigo_ihq}.",
+            )
+        if anterior["viaExecucao"] != "EXTERNA":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"A rodada {anterior['numeroRodada']} é interna e não aceita "
+                    "registro de retorno externo."
+                ),
+            )
+        if anterior["status"] != "AGUARDANDO_RESULTADO":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"A rodada {anterior['numeroRodada']} está em status {anterior['status']} "
+                    "e não aguarda retorno externo."
+                ),
+            )
+
+        try:
+            recebida_iso = normalizar_data_hora_iso(recebida_em, "recebidaEm")
+            nome_seguro = validar_pdf_upload(
+                nome_arquivo, mime_type, conteudo, settings.AP_MAX_PDF_BYTES
+            )
+        except ValueError as erro:
+            raise HTTPException(status_code=422, detail=str(erro)) from erro
+
+        diretorio_base = Path(settings.AP_DOCUMENTS_DIR).resolve()
+        diretorio_base.mkdir(parents=True, exist_ok=True)
+        storage_key = f"{uuid.uuid4().hex}.pdf"
+        caminho_arquivo = (diretorio_base / storage_key).resolve()
+        if diretorio_base not in caminho_arquivo.parents:
+            raise HTTPException(status_code=500, detail="Caminho de armazenamento inválido.")
+
+        hash_sha256 = hashlib.sha256(conteudo).hexdigest()
+        tamanho_bytes = len(conteudo)
+        responsavel = responsavel_autenticado(usuario)
+        agora = agora_iso()
+        status_anterior = exame["status"]
+        obs_limpa = (
+            observacao.strip() if isinstance(observacao, str) and observacao.strip() else None
+        )
+
+        caminho_arquivo.write_bytes(conteudo)
+        try:
+            documento = await self.documentos.criar(
+                {
+                    "casoNumero": numero_caso,
+                    "rodadaIhqId": int(rodada_id),
+                    "tipoDocumento": "RESULTADO_IHQ_EXTERNA",
+                    "nomeArquivo": nome_seguro,
+                    "storageKey": storage_key,
+                    "mimeType": PDF_MIME_TYPE,
+                    "tamanhoBytes": tamanho_bytes,
+                    "hashSha256": hash_sha256,
+                    "enviadoPor": responsavel,
+                    "enviadoEm": agora,
+                }
+            )
+            concluida = await self.ihq.concluir_rodada_externa(
+                rodada_id=int(rodada_id),
+                recebida_em=recebida_iso,
+                agora=agora,
+                observacao=obs_limpa,
+                atualizar_observacao=obs_limpa is not None,
+            )
+            if concluida is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"A rodada {anterior['numeroRodada']} já foi encerrada.",
+                )
+
+            todas_rodadas = await self.ihq.listar_rodadas(codigo_ihq)
+            novo_status = derivar_status_exame(
+                status_anterior,
+                todas_rodadas,
+                chegada_registrada=True,
+                rodadas_com_documento_ids={int(rodada_id)},
+            )
+            await self.ihq.sincronizar_resumo_exame(
+                codigo_ihq,
+                anticorpos=resumo_anticorpos_rodadas(todas_rodadas),
+                novo_status=novo_status,
+            )
+
+            await self.casos.adicionar_historico(
+                numero_caso,
+                _evento_historico(
+                    responsavel,
+                    "IHQ_RETORNO_EXTERNO_REGISTRADO",
+                    f"Retorno externo registrado para Rodada {concluida['numeroRodada']} da IHQ {codigo_ihq}",
+                    f"PDF anexado: {nome_seguro} ({tamanho_bytes} bytes).",
+                    setor=SETOR_IHQ,
+                    ocorrido_em=agora,
+                ),
+            )
+            await registrar_auditoria(
+                db=self.session,
+                usuario=responsavel["login"],
+                categoria="NEGOCIO_CLINICO",
+                acao="IHQ_RETORNO_EXTERNO_REGISTRADO",
+                recurso=f"rodada_ihq:{rodada_id}",
+                dados_anteriores={"exameStatus": status_anterior, "rodada": anterior},
+                dados_novos={
+                    "exameStatus": novo_status,
+                    "rodada": concluida,
+                    "documento": documento,
+                },
+                ip_origem=ip,
+            )
+        except Exception:
+            await self.session.rollback()
+            caminho_arquivo.unlink(missing_ok=True)
+            raise
+
+        return {
+            "rodada": await self.ihq.buscar_rodada(int(rodada_id)) or concluida,
+            "documento": documento,
             "bancada": await self.obter_bancada(codigo_ihq),
         }
 

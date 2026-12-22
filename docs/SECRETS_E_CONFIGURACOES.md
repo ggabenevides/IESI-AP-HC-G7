@@ -25,6 +25,8 @@ Para garantir a **segurança da informação corporativa** e a **padronização 
 | `APP_DB_URL` | Banco Local | String | Sim | DSN do banco SQLite local (`sqlite+aiosqlite:///data/app.db`) |
 | `POSTGRES_DSN` | AGHU | String | Não | DSN PostgreSQL do AGHU (`postgresql+asyncpg://user:pass@host:5432/db`) |
 | `ORACLE_DSN` | AGHU | String | Não | DSN Oracle do AGHU (`oracle+oracledb://user:pass@host:1521/service`) |
+| `AP_DOCUMENTS_DIR` | Documentos Clínicos | String | Não | Diretório controlado onde os binários de documentos (ex.: PDF de resultado externo da IHQ) são gravados com nome opaco UUID (padrão: `data/documentos`). Nunca deve conter dados pessoais no nome do arquivo. |
+| `AP_MAX_PDF_BYTES` | Documentos Clínicos | Int | Não | Tamanho máximo em bytes aceito para upload de PDFs clínicos (padrão: `10485760` = 10 MiB; deve ser > 0). |
 | `AD_URL` | Segurança AD | String | Não* | Servidores de AD (`ldap://servidor-ad1.ebserhnet.ebserh.gov.br:389`). *Se vazio, ativa o Mock. |
 | `AD_BASEDN` | Segurança AD | String | Sim | Árvore base do AD (`DC=ebserhnet,DC=gov,DC=br`) |
 | `AD_BIND_USER` | Segurança AD | String | Não | Conta de serviço para busca de grupos (`EBSERHNET\usuario_servico`) |

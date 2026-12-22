@@ -185,6 +185,22 @@ export const ihqServiceHttp: IhqService = {
   obterBancada: (codigoInternoIhq) =>
     requisicao(() => api.get('/api/ap/ihq/bancada', { params: { codigo: codigoInternoIhq } })),
   criarRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas', input)),
+  criarRodadaExterna: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/externa', input)),
+  registrarRetornoExterno: (input) => {
+    const form = new FormData();
+    form.append('codigoInternoIhq', input.codigoInternoIhq);
+    form.append('rodadaId', String(input.rodadaId));
+    form.append('recebidaEm', input.recebidaEm);
+    if (input.observacao?.trim()) form.append('observacao', input.observacao.trim());
+    form.append('arquivo', input.arquivo);
+    return requisicao(() =>
+      api.post('/api/ap/ihq/rodadas/retorno-externo', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }),
+    );
+  },
+  baixarDocumento: (documentoId) =>
+    requisicao(() => api.get<Blob>(`/api/ap/documentos/${documentoId}/download`, { responseType: 'blob' })),
   atualizarRodada: (input) => requisicao(() => api.put('/api/ap/ihq/rodadas', input)),
   concluirRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/conclusao', input)),
   concluirExame: (input) => requisicao(() => api.post('/api/ap/ihq/conclusao', input)),

@@ -7,10 +7,13 @@ import type {
   BancadaIhq,
   ConcluirExameIhqInput,
   ConcluirRodadaIhqInput,
+  CriarRodadaExternaIhqInput,
   CriarRodadaIhqInput,
   ItemFilaIhq,
+  RegistrarRetornoExternoIhqInput,
   ResultadoChegadaIhq,
   ResultadoConclusaoIhq,
+  ResultadoRetornoExternoIhq,
   ResultadoRodadaIhq,
   SituacaoFilaIhq,
 } from '../types/ap';
@@ -60,6 +63,24 @@ export const useIhqStore = defineStore('ihq', () => {
     return resultado;
   }
 
+  async function criarRodadaExterna(input: CriarRodadaExternaIhqInput): Promise<ResultadoRodadaIhq> {
+    const resultado = await ihqService.criarRodadaExterna(input, responsavel.value);
+    bancada.value = resultado.bancada;
+    return resultado;
+  }
+
+  async function registrarRetornoExterno(
+    input: RegistrarRetornoExternoIhqInput,
+  ): Promise<ResultadoRetornoExternoIhq> {
+    const resultado = await ihqService.registrarRetornoExterno(input, responsavel.value);
+    bancada.value = resultado.bancada;
+    return resultado;
+  }
+
+  async function baixarDocumento(documentoId: number): Promise<Blob> {
+    return ihqService.baixarDocumento(documentoId);
+  }
+
   async function atualizarRodada(input: AtualizarRodadaIhqInput): Promise<ResultadoRodadaIhq> {
     const resultado = await ihqService.atualizarRodada(input, responsavel.value);
     bancada.value = resultado.bancada;
@@ -89,6 +110,9 @@ export const useIhqStore = defineStore('ihq', () => {
     bancada,
     abrirBancada,
     criarRodada,
+    criarRodadaExterna,
+    registrarRetornoExterno,
+    baixarDocumento,
     atualizarRodada,
     concluirRodada,
     concluirExame,

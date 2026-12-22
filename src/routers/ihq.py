@@ -2,19 +2,22 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.auth import auth_handler
 from ..auth.authorization import Permissao, exigir_permissao
+from ..config import settings
 from ..controllers.ihq_controller import IhqController
 from ..dependencies import (
     get_caso_etapa_provider,
+    get_documento_provider,
     get_ihq_provider,
     get_reception_provider,
 )
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.documento_provider_interface import DocumentoProviderInterface
 from ..providers.interfaces.ihq_provider_interface import IhqProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from ..resources.database import get_app_db_session
@@ -22,6 +25,7 @@ from ..schemas.ihq import (
     AtualizarRodadaIhqInput,
     ConcluirExameIhqInput,
     ConcluirRodadaIhqInput,
+    CriarRodadaExternaIhqInput,
     CriarRodadaIhqInput,
     RegistrarChegadaIhqInput,
     SituacaoFilaIhq,
@@ -44,10 +48,11 @@ class _Dependencias:
         ihq: IhqProviderInterface = Depends(get_ihq_provider),
         casos: ReceptionProviderInterface = Depends(get_reception_provider),
         etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
+        documentos: DocumentoProviderInterface = Depends(get_documento_provider),
         session: AsyncSession = Depends(get_app_db_session),
     ):
         self.session = session
-        self.controller = IhqController(ihq, casos, etapas, session)
+        self.controller = IhqController(ihq, casos, etapas, session, documentos=documentos)
 
 
 @router.get("/fila")
@@ -103,6 +108,51 @@ async def criar_rodada(
     try:
         return await deps.controller.criar_rodada(
             entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
+
+
+@router.post("/rodadas/externa", status_code=201)
+async def criar_rodada_externa(
+    entrada: CriarRodadaExternaIhqInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Envia rodada de IHQ para laboratório externo (laboratório opcional, sem CRUD)."""
+    try:
+        return await deps.controller.criar_rodada_externa(
+            entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
+
+
+@router.post("/rodadas/retorno-externo")
+async def registrar_retorno_externo(
+    request: Request,
+    codigo_interno_ihq: str = Form(..., alias="codigoInternoIhq"),
+    rodada_id: int = Form(..., alias="rodadaId"),
+    recebida_em: str = Form(..., alias="recebidaEm"),
+    observacao: str | None = Form(default=None),
+    arquivo: UploadFile = File(...),
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Registra retorno externo com anexo PDF validado e conclui a rodada externa."""
+    conteudo = await arquivo.read(settings.AP_MAX_PDF_BYTES + 1)
+    try:
+        return await deps.controller.registrar_retorno_externo(
+            codigo_interno_ihq=codigo_interno_ihq,
+            rodada_id=rodada_id,
+            recebida_em=recebida_em,
+            observacao=observacao,
+            nome_arquivo=arquivo.filename,
+            mime_type=arquivo.content_type,
+            conteudo=conteudo,
+            usuario=usuario,
+            ip=_ip_origem(request),
         )
     except IntegrityError as erro:
         await _conflito_integridade(deps.session, erro)
