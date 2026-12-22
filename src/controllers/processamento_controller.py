@@ -101,20 +101,44 @@ class ProcessamentoController(EtapaSetorController):
         laminas = await self.laminas.listar_laminas(numero)
         return sorted(laminas, key=lambda item: (posicao.get(item["codigoCassete"], len(posicao)), item.get("sequencia", 0)))
 
+    def _processamento_da_ocorrencia(
+        self, caso: dict[str, Any], ocorrencia_id: int | None
+    ) -> dict[str, Any] | None:
+        """Lê dados de rota/observação salvos em `caso['processamento']` validando `ocorrenciaId`."""
+        dados = caso.get("processamento")
+        if not isinstance(dados, dict):
+            return None
+        salvo_id = dados.get("ocorrenciaId")
+        if salvo_id is not None and ocorrencia_id is not None and salvo_id != ocorrencia_id:
+            return None
+        return {
+            "rota": dados.get("rota"),
+            "observacao": dados.get("observacao"),
+            "atualizadoPor": dados.get("atualizadoPor"),
+            "atualizadoEm": dados.get("atualizadoEm"),
+        }
+
     async def obter_bancada(self, numero: str) -> dict[str, Any]:
-        """Caso, dados da macro, cassetes, lâminas e se a bancada aceita alteração."""
+        """Caso, dados da macro, rota/observação do processamento, cassetes e lâminas."""
         caso = await self._caso_existente(numero)
         numero = caso["numeroInterno"]
         ocorrencia = await self.etapas.buscar_ocorrencia_ativa(numero, ETAPA)
         macro = await self.macroscopia.buscar_ultimo_concluido(numero)
         cassetes = await self._cassetes(numero)
         concluidas = [item for item in await self.etapas.listar_etapas(numero) if item["etapa"] == ETAPA and item["status"] == "CONCLUIDA"]
+        ultima_conclusao = concluidas[-1] if concluidas else None
         editavel = (
             ocorrencia is not None
             and ocorrencia["status"] == "EM_ANDAMENTO"
             and caso["status"] not in STATUS_CASO_BLOQUEADOS
             and self._atende(caso["tipoExame"])
         )
+        if ocorrencia is not None:
+            dados_proc = self._processamento_da_ocorrencia(caso, ocorrencia["id"])
+        elif ultima_conclusao is not None:
+            dados_proc = self._processamento_da_ocorrencia(caso, ultima_conclusao["id"])
+        else:
+            dados_proc = None
         return {
             "caso": {chave: caso.get(chave) for chave in (
                 "numeroInterno", "tipoExame", "status", "etapaAtual", "urgente", "procedimento",
@@ -122,12 +146,13 @@ class ProcessamentoController(EtapaSetorController):
             )},
             "amostras": amostras_do_caso(caso),
             "ocorrencia": ocorrencia,
-            "ultimaConclusao": concluidas[-1] if concluidas else None,
+            "ultimaConclusao": ultima_conclusao,
             "editavel": editavel,
             "macroscopia": {
                 chave: macro.get(chave)
                 for chave in ("tipoMaterial", "rotaProcessamento", "sobraEmFixador", "responsavel", "registradoEm")
             } if macro else None,
+            "processamento": dados_proc,
             "cassetes": cassetes,
             "laminas": await self._laminas_ordenadas(numero, cassetes),
             "catalogoColoracoes": await self._coloracoes_ativas_lamina(),
@@ -235,9 +260,58 @@ class ProcessamentoController(EtapaSetorController):
         await _auditar(self.session, usuario, ip, "PROCESSAMENTO_LAMINA_REMOVIDA", f"item_material:{anterior['codigo']}", anterior, gravado)
         return await self._resposta_laminas(numero)
 
-    async def concluir(self, numero: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
-        """Exige lâmina em todo cassete, fecha o Processamento e abre a Microscopia na mesma transação."""
-        caso = await self._caso_existente(numero)
+    async def salvar_bancada(
+        self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Salva/confirma rota e observações técnicas na bancada sem criar tabela versionada."""
+        caso = await self._caso_existente(entrada["numeroInterno"])
+        numero = caso["numeroInterno"]
+        ocorrencia = await self._ocorrencia_editavel(caso)
+        macro = await self.macroscopia.buscar_ultimo_concluido(numero)
+        rota_macro = (macro or {}).get("rotaProcessamento")
+        anterior = self._processamento_da_ocorrencia(caso, ocorrencia["id"])
+
+        rota_nova = str(entrada["rota"]).strip().upper()
+        obs_bruta = entrada.get("observacao")
+        obs_nova = obs_bruta.strip() if isinstance(obs_bruta, str) and obs_bruta.strip() else None
+        responsavel = responsavel_autenticado(usuario)
+        agora = agora_iso()
+
+        caso["processamento"] = {
+            "ocorrenciaId": ocorrencia["id"],
+            "rota": rota_nova,
+            "observacao": obs_nova,
+            "atualizadoPor": responsavel,
+            "atualizadoEm": agora,
+        }
+        await self.casos.salvar_caso(caso)
+        rota_anterior = (anterior or {}).get("rota") or rota_macro
+        await _auditar(
+            self.session,
+            usuario,
+            ip,
+            "PROCESSAMENTO_BANCADA_ATUALIZADA",
+            f"caso_ap:{numero}",
+            {
+                "rota": rota_anterior,
+                "rotaSugeridaMacroscopia": rota_macro,
+                "observacao": (anterior or {}).get("observacao"),
+            },
+            {
+                "rota": rota_nova,
+                "rotaSugeridaMacroscopia": rota_macro,
+                "rotaAlterada": bool(rota_macro and rota_nova != rota_macro),
+                "observacao": obs_nova,
+            },
+        )
+        return await self.obter_bancada(numero)
+
+    async def concluir(
+        self, entrada: dict[str, Any] | str, usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Exige lâmina em todo cassete e rota efetiva, fecha o Processamento e abre a Microscopia."""
+        dados_entrada = {"numeroInterno": entrada} if isinstance(entrada, str) else entrada
+        caso = await self._caso_existente(dados_entrada["numeroInterno"])
         numero = caso["numeroInterno"]
         ocorrencia = await self._ocorrencia_editavel(caso)
         cassetes = await self._cassetes(numero)
@@ -255,20 +329,42 @@ class ProcessamentoController(EtapaSetorController):
         if destino is None:
             raise HTTPException(status_code=409, detail=f"O fluxo do exame {caso['tipoExame']} não passa pelo Processamento.")
 
+        # Valida rota efetiva ANTES de fechar/abrir ocorrências (evita mutação parcial em 422).
+        macro = await self.macroscopia.buscar_ultimo_concluido(numero)
+        rota_macro = (macro or {}).get("rotaProcessamento")
+        salvo = self._processamento_da_ocorrencia(caso, ocorrencia["id"])
+        rota_informada = dados_entrada.get("rota")
+        rota_efetiva = (
+            str(rota_informada).strip().upper()
+            if rota_informada
+            else ((salvo or {}).get("rota") or rota_macro)
+        )
+        if not rota_efetiva:
+            raise HTTPException(
+                status_code=422,
+                detail="Informe a rota de processamento (Histotécnico ou Manual) antes de concluir.",
+            )
+
+        if "observacao" in dados_entrada:
+            obs_bruta = dados_entrada.get("observacao")
+            obs_efetiva = obs_bruta.strip() if isinstance(obs_bruta, str) and obs_bruta.strip() else None
+        else:
+            obs_efetiva = (salvo or {}).get("observacao")
+
         agora = agora_iso()
         responsavel = responsavel_autenticado(usuario)
         if await self.etapas.concluir_ocorrencia(ocorrencia["id"], responsavel, agora) is None:
             raise HTTPException(status_code=409, detail=f"O processamento do caso {numero} já foi concluído por outro usuário.")
         proxima = await self.etapas.abrir_ocorrencia(numero, destino)
-        macro = await self.macroscopia.buscar_ultimo_concluido(numero)
         nomes_coloracoes = await self._nomes_coloracoes_lamina()
         registro = registro_etapa_processamento(
             cassetes,
             laminas,
-            (macro or {}).get("rotaProcessamento"),
+            rota_efetiva,
             responsavel,
             agora,
             nomes_coloracoes=nomes_coloracoes,
+            observacao=obs_efetiva,
         )
 
         status_anterior, etapa_anterior = caso["status"], caso.get("etapaAtual")
@@ -276,6 +372,13 @@ class ProcessamentoController(EtapaSetorController):
             "status": STATUS_CASO_POR_ETAPA[destino],
             "etapaAtual": destino,
             "etapaAtualDesde": agora,
+            "processamento": {
+                "ocorrenciaId": ocorrencia["id"],
+                "rota": rota_efetiva,
+                "observacao": obs_efetiva,
+                "atualizadoPor": responsavel,
+                "atualizadoEm": agora,
+            },
             "registros": [*(caso.get("registros") or []), registro],
         })
         await self.casos.salvar_caso(caso)
@@ -287,7 +390,20 @@ class ProcessamentoController(EtapaSetorController):
         ))
         await _auditar(
             self.session, usuario, ip, "PROCESSAMENTO_CONCLUIDO", f"caso_ap:{numero}",
-            {"status": status_anterior, "etapaAtual": etapa_anterior},
-            {"status": caso["status"], "etapaAtual": destino, "laminas": laminas, "proximaOcorrencia": proxima},
+            {
+                "status": status_anterior,
+                "etapaAtual": etapa_anterior,
+                "rotaProcessamento": rota_macro,
+                "observacao": (salvo or {}).get("observacao"),
+            },
+            {
+                "status": caso["status"],
+                "etapaAtual": destino,
+                "rotaProcessamento": rota_efetiva,
+                "rotaAlterada": bool(rota_macro and rota_efetiva != rota_macro),
+                "observacao": obs_efetiva,
+                "laminas": laminas,
+                "proximaOcorrencia": proxima,
+            },
         )
         return await self.obter_bancada(numero)

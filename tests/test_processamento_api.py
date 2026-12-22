@@ -239,3 +239,139 @@ def test_bloco_legado_da_demo_aparece_na_bancada_e_conclui(demo_client):
     assert rotulos(sugeridas.json()["laminas"]) == [("A.1", "HE")]
     concluida = demo_client.post(CONCLUIR, headers=cabecalho, json={"numeroInterno": "HP-0008/26"})
     assert concluida.status_code == 200 and concluida.json()["caso"]["status"] == "EM_MICROSCOPIA"
+
+
+def test_conclusao_sem_rota_responde_422_sem_alterar_ocorrencias(client, monkeypatch):
+    numero = assumido(client)
+    proc_headers = token(client, "processamento")
+    assert client.post(SUGERIDAS, headers=proc_headers, json={"numeroInterno": numero}).status_code == 200
+
+    async def sem_macro(*args, **kwargs):
+        return None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "src.providers.implementations.macroscopia_sqlite_provider.MacroscopiaSqliteProvider.buscar_ultimo_concluido",
+            sem_macro,
+        )
+        sem_rota = client.post(CONCLUIR, headers=proc_headers, json={"numeroInterno": numero})
+        assert sem_rota.status_code == 422
+    # Ocorrência continua EM_ANDAMENTO e caso continua editável.
+    assert ocorrencias(client, numero)[-1] == ("PROCESSAMENTO", 3, "EM_ANDAMENTO")
+    assert bancada(client, numero)["editavel"] is True
+
+
+def test_bancada_rota_alterada_observacao_auditoria_409_e_rbac_403(client):
+    numero = assumido(client)
+    proc_headers = token(client, "processamento")
+    admin_headers = token(client, "admin")
+
+    # RBAC: perfis sem processamento:registrar recebem 403 em PUT /bancada.
+    for perfil_negado in ("recepcionista", "macroscopia", "ihq", "arquivo"):
+        resp = client.put(
+            BANCADA,
+            headers=token(client, perfil_negado),
+            json={"numeroInterno": numero, "rota": "MANUAL", "observacao": "Sem permissão"},
+        )
+        assert resp.status_code == 403
+
+    # Macroscopia sugeriu HISTOTECNICO; técnico ajusta para MANUAL e registra observação técnica.
+    inicial = bancada(client, numero)
+    assert inicial["macroscopia"]["rotaProcessamento"] == "HISTOTECNICO"
+    assert inicial["processamento"] is None
+
+    salva = client.put(
+        BANCADA,
+        headers=proc_headers,
+        json={
+            "numeroInterno": numero,
+            "rota": "MANUAL",
+            "observacao": "Material calcificado exigiu processamento manual.",
+        },
+    )
+    assert salva.status_code == 200, salva.text
+    corpo_salva = salva.json()
+    assert corpo_salva["macroscopia"]["rotaProcessamento"] == "HISTOTECNICO"
+    assert corpo_salva["processamento"]["rota"] == "MANUAL"
+    assert corpo_salva["processamento"]["observacao"] == "Material calcificado exigiu processamento manual."
+
+    # Gera lâminas e conclui omitindo observacao -> preserva a observação salva na bancada.
+    assert client.post(SUGERIDAS, headers=proc_headers, json={"numeroInterno": numero}).status_code == 200
+    concluida = client.post(CONCLUIR, headers=proc_headers, json={"numeroInterno": numero})
+    assert concluida.status_code == 200, concluida.text
+    corpo_conc = concluida.json()
+    assert corpo_conc["editavel"] is False
+    assert corpo_conc["processamento"]["rota"] == "MANUAL"
+    assert corpo_conc["processamento"]["observacao"] == "Material calcificado exigiu processamento manual."
+
+    # Detalhe do caso exibe rota efetiva e Observações técnicas na aba Processamento.
+    caso = client.get(f"/api/ap/casos/{numero}", headers=proc_headers).json()
+    registro = next(item for item in caso["registros"] if item["etapa"] == "PROCESSAMENTO")
+    campos = {campo["rotulo"]: campo["valor"] for campo in registro["campos"]}
+    assert campos["Rota de processamento"] == "Manual"
+    assert campos["Observações técnicas"] == "Material calcificado exigiu processamento manual."
+
+    # Auditoria NEGOCIO_CLINICO registra antes/depois da alteração de rota.
+    import json as _json
+    import sqlite3 as _sqlite3
+
+    banco = client.app.state.app_db.engine.url.database
+    with _sqlite3.connect(banco) as conexao:
+        linhas_bancada = conexao.execute(
+            "SELECT categoria, dados_anteriores, dados_novos, ip_origem FROM audit_logs "
+            "WHERE acao = 'PROCESSAMENTO_BANCADA_ATUALIZADA' AND recurso = ?",
+            (f"caso_ap:{numero}",),
+        ).fetchall()
+        linhas_conc = conexao.execute(
+            "SELECT categoria, dados_anteriores, dados_novos, ip_origem FROM audit_logs "
+            "WHERE acao = 'PROCESSAMENTO_CONCLUIDO' AND recurso = ?",
+            (f"caso_ap:{numero}",),
+        ).fetchall()
+    assert len(linhas_bancada) == 1
+    assert linhas_bancada[0][0] == "NEGOCIO_CLINICO"
+    assert _json.loads(linhas_bancada[0][1])["rota"] == "HISTOTECNICO"
+    assert _json.loads(linhas_bancada[0][2])["rota"] == "MANUAL"
+    assert _json.loads(linhas_bancada[0][2])["rotaAlterada"] is True
+
+    assert len(linhas_conc) == 1
+    assert linhas_conc[0][0] == "NEGOCIO_CLINICO"
+    assert _json.loads(linhas_conc[0][1])["rotaProcessamento"] == "HISTOTECNICO"
+    assert _json.loads(linhas_conc[0][2])["rotaProcessamento"] == "MANUAL"
+    assert _json.loads(linhas_conc[0][2])["rotaAlterada"] is True
+
+    # Pós-conclusão: PUT /bancada responde 409.
+    pos = client.put(
+        BANCADA,
+        headers=proc_headers,
+        json={"numeroInterno": numero, "rota": "HISTOTECNICO", "observacao": "Tarde demais"},
+    )
+    assert pos.status_code == 409
+    assert admin_headers is not None
+
+
+def test_conclusao_limpa_observacao_quando_enviada_vazia_e_omite_campo_no_detalhe(client):
+    numero = assumido(client)
+    proc_headers = token(client, "processamento")
+
+    assert (
+        client.put(
+            BANCADA,
+            headers=proc_headers,
+            json={"numeroInterno": numero, "rota": "HISTOTECNICO", "observacao": "Nota temporária"},
+        ).status_code
+        == 200
+    )
+    assert client.post(SUGERIDAS, headers=proc_headers, json={"numeroInterno": numero}).status_code == 200
+    concluida = client.post(
+        CONCLUIR,
+        headers=proc_headers,
+        json={"numeroInterno": numero, "rota": "HISTOTECNICO", "observacao": ""},
+    )
+    assert concluida.status_code == 200, concluida.text
+    assert concluida.json()["processamento"]["observacao"] is None
+
+    caso = client.get(f"/api/ap/casos/{numero}", headers=proc_headers).json()
+    registro = next(item for item in caso["registros"] if item["etapa"] == "PROCESSAMENTO")
+    campos = {campo["rotulo"]: campo["valor"] for campo in registro["campos"]}
+    assert campos["Rota de processamento"] == "Histotécnico"
+    assert "Observações técnicas" not in campos

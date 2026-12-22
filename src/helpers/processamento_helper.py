@@ -46,6 +46,7 @@ def registro_etapa_processamento(
     responsavel: dict[str, str],
     registrado_em: str,
     nomes_coloracoes: dict[str, str] | None = None,
+    observacao: str | None = None,
 ) -> dict[str, Any]:
     """Registro concluído no formato `RegistroEtapa` exibido na aba Processamento do detalhe."""
     campos = [
@@ -57,6 +58,9 @@ def registro_etapa_processamento(
         campos.append(
             {"rotulo": f"Cassete {cassete['rotulo']}", "valor": resumo_laminas(do_cassete, nomes_coloracoes)}
         )
+    obs_limpa = observacao.strip() if isinstance(observacao, str) and observacao.strip() else None
+    if obs_limpa:
+        campos.append({"rotulo": "Observações técnicas", "valor": obs_limpa})
     return {
         "etapa": "PROCESSAMENTO",
         "titulo": "Processamento técnico",

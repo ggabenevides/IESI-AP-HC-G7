@@ -24,7 +24,12 @@ from ..providers.interfaces.processamento_provider_interface import Processament
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from ..resources.database import get_app_db_session
 from ..schemas.macroscopia import RegistrarChegadaInput
-from ..schemas.processamento import CasoProcessamentoInput, NovaLaminaInput
+from ..schemas.processamento import (
+    CasoProcessamentoInput,
+    ConcluirProcessamentoInput,
+    NovaLaminaInput,
+    SalvarBancadaProcessamentoInput,
+)
 from .reception import _conflito_integridade, _ip_origem
 
 
@@ -83,8 +88,24 @@ async def obter_bancada(
     usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.PROCESSAMENTO_REGISTRAR)),
     deps: _Dependencias = Depends(),
 ) -> dict[str, Any]:
-    """Caso, dados da macro, cassetes e lâminas da bancada."""
+    """Caso, dados da macro, rota/observação do processamento, cassetes e lâminas da bancada."""
     return await deps.controller.obter_bancada(numero)
+
+
+@router.put("/bancada")
+async def salvar_bancada(
+    entrada: SalvarBancadaProcessamentoInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.PROCESSAMENTO_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Salva/confirma a rota e as observações técnicas na bancada do Processamento."""
+    try:
+        return await deps.controller.salvar_bancada(
+            entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
 
 
 @router.post("/laminas/sugeridas")
@@ -129,13 +150,15 @@ async def remover_lamina(
 
 @router.post("/conclusao")
 async def concluir(
-    entrada: CasoProcessamentoInput,
+    entrada: ConcluirProcessamentoInput,
     request: Request,
     usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.PROCESSAMENTO_CONCLUIR)),
     deps: _Dependencias = Depends(),
 ) -> dict[str, Any]:
-    """Exige lâmina em todo cassete e encaminha o caso à Microscopia (EM_MICROSCOPIA)."""
+    """Exige lâmina em todo cassete e rota efetiva, encaminhando o caso à Microscopia (EM_MICROSCOPIA)."""
     try:
-        return await deps.controller.concluir(entrada.numero_interno, usuario, _ip_origem(request))
+        return await deps.controller.concluir(
+            entrada.model_dump(by_alias=True, exclude_unset=True), usuario, _ip_origem(request)
+        )
     except IntegrityError as erro:
         await _conflito_integridade(deps.session, erro)

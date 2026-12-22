@@ -24,7 +24,7 @@
       <Card>
         <h3 class="text-lg font-bold text-gray-800">Da macroscopia</h3>
         <dl v-if="bancada.macroscopia" class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <div><dt class="form-label">Rota de processamento</dt><dd class="font-bold">{{ rota }}</dd></div>
+          <div><dt class="form-label">Rota sugerida</dt><dd class="font-bold">{{ rotaMacro }}</dd></div>
           <div><dt class="form-label">Tipo de material</dt><dd>{{ bancada.macroscopia.tipoMaterial || 'Não informado' }}</dd></div>
           <div><dt class="form-label">Sobra em fixador</dt><dd>{{ bancada.macroscopia.sobraEmFixador ? 'Sim' : 'Não' }}</dd></div>
           <div>
@@ -33,6 +33,89 @@
           </div>
         </dl>
         <p v-else class="mt-2 text-sm text-gray-500">Não há registro de macroscopia concluído para este caso.</p>
+      </Card>
+
+      <!-- Rota efetiva e observações técnicas (editável em andamento; somente leitura quando concluído) -->
+      <Card v-if="bancada.editavel || concluido">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="text-lg font-bold text-gray-800">Rota e observações técnicas</h3>
+          <span v-if="bancada.processamento?.atualizadoEm" class="text-xs text-gray-500">
+            Atualizado por {{ bancada.processamento.atualizadoPor?.nome || 'Técnico' }} · {{ formatarDataHora(bancada.processamento.atualizadoEm) }}
+          </span>
+        </div>
+
+        <form v-if="bancada.editavel" class="mt-3 space-y-3" @submit.prevent="salvarDadosBancada">
+          <fieldset>
+            <legend class="form-label">Rota de processamento *</legend>
+            <div class="mt-1 flex flex-wrap gap-2">
+              <label
+                v-for="opcao in OPCOES_ROTA"
+                :key="opcao.valor"
+                class="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-semibold"
+                :class="
+                  rotaSelecionada === opcao.valor
+                    ? 'border-paper-primary bg-paper-primary/10 text-paper-primary-strong'
+                    : 'border-gray-300 bg-gray-50 text-gray-700'
+                "
+              >
+                <input
+                  v-model="rotaSelecionada"
+                  type="radio"
+                  :value="opcao.valor"
+                  class="text-paper-primary focus:ring-paper-primary"
+                  :disabled="ocupado !== null"
+                />
+                {{ opcao.rotulo }}
+              </label>
+            </div>
+            <p v-if="rotaAlteradaDaMacro" class="mt-1.5 text-xs font-semibold text-paper-warning-strong">
+              Rota ajustada em relação à sugerida na Macroscopia ({{ rotaMacro }}). A alteração será registrada na auditoria.
+            </p>
+          </fieldset>
+
+          <div>
+            <label for="proc-observacao" class="form-label">Observações técnicas (opcional)</label>
+            <textarea
+              id="proc-observacao"
+              v-model="observacaoTecnica"
+              rows="2"
+              maxlength="2000"
+              class="form-control"
+              placeholder="Ex.: intercorrências no processamento, tecido calcificado, necessidade de nova inclusão"
+              :disabled="ocupado !== null"
+            ></textarea>
+          </div>
+
+          <div class="flex justify-end">
+            <Button
+              type="submit"
+              size="sm"
+              variant="secondary"
+              :loading="ocupado === 'bancada'"
+              :disabled="ocupado !== null || !rotaSelecionada"
+            >
+              Salvar rota e observações
+            </Button>
+          </div>
+        </form>
+
+        <dl v-else class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <div>
+            <dt class="form-label">Rota efetiva</dt>
+            <dd class="font-bold">
+              {{ rotaEfetivaRotulo }}
+              <span v-if="rotaAlteradaSalva" class="ml-1.5 text-xs font-normal text-paper-warning-strong">
+                (ajustada em relação à Macroscopia: {{ rotaMacro }})
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt class="form-label">Observações técnicas</dt>
+            <dd class="whitespace-pre-line text-gray-800">
+              {{ bancada.processamento?.observacao || 'Nenhuma observação registrada.' }}
+            </dd>
+          </div>
+        </dl>
       </Card>
 
       <Card>
@@ -123,7 +206,7 @@ import { rotuloAmostra, textoFragmentos } from '../../helpers/laudoMacroscopia';
 import { catalogoService, mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useProcessamentoStore } from '../../stores/processamento';
-import type { ColoracaoEspecial } from '../../types/ap';
+import type { ColoracaoEspecial, RotaProcessamento } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -135,11 +218,13 @@ const carregando = ref(false);
 const erroCarga = ref<string | null>(null);
 const erroAcao = ref<string | null>(null);
 const assumindo = ref(false);
-/** Operação em andamento: `sugeridas`, `conclusao` ou o código do cassete/lâmina. */
+/** Operação em andamento: `sugeridas`, `bancada`, `conclusao` ou o código do cassete/lâmina. */
 const ocupado = ref<string | null>(null);
 /** Depois da 1ª tentativa de concluir, os cassetes sem lâmina ficam destacados. */
 const tentouConcluir = ref(false);
 const coloracoesAtivasApi = ref<ColoracaoEspecial[] | null>(null);
+const rotaSelecionada = ref<RotaProcessamento | null>(null);
+const observacaoTecnica = ref('');
 
 const bancada = computed(() => store.bancada);
 const concluido = computed(() => !bancada.value?.ocorrencia && !!bancada.value?.ultimaConclusao);
@@ -154,10 +239,27 @@ const nomes = computed<Record<string, string>>(() => ({
   ...Object.fromEntries(catalogoAtivo.value.map((item) => [item.codigo, item.nome])),
 }));
 const opcoesColoracao = computed(() => catalogoAtivo.value.map((item) => ({ valor: item.codigo, rotulo: item.nome })));
-const ROTULOS_ROTA = { HISTOTECNICO: 'Histotécnico', MANUAL: 'Manual' } as const;
-const rota = computed(() => {
+const ROTULOS_ROTA: Record<RotaProcessamento, string> = { HISTOTECNICO: 'Histotécnico', MANUAL: 'Manual' };
+const OPCOES_ROTA: { valor: RotaProcessamento; rotulo: string }[] = [
+  { valor: 'HISTOTECNICO', rotulo: 'Histotécnico' },
+  { valor: 'MANUAL', rotulo: 'Manual' },
+];
+const rotaMacro = computed(() => {
   const valor = bancada.value?.macroscopia?.rotaProcessamento;
   return valor ? ROTULOS_ROTA[valor] : 'Não informada';
+});
+const rotaEfetivaRotulo = computed(() => {
+  const valor = bancada.value?.processamento?.rota ?? bancada.value?.macroscopia?.rotaProcessamento;
+  return valor ? ROTULOS_ROTA[valor] : 'Não informada';
+});
+const rotaAlteradaDaMacro = computed(() => {
+  const sugerida = bancada.value?.macroscopia?.rotaProcessamento;
+  return Boolean(sugerida && rotaSelecionada.value && rotaSelecionada.value !== sugerida);
+});
+const rotaAlteradaSalva = computed(() => {
+  const sugerida = bancada.value?.macroscopia?.rotaProcessamento;
+  const efetiva = bancada.value?.processamento?.rota;
+  return Boolean(sugerida && efetiva && efetiva !== sugerida);
 });
 const totais = computed(() => {
   const laminas = bancada.value?.laminas.length ?? 0;
@@ -181,6 +283,12 @@ async function carregarColoracoesAtivas(): Promise<void> {
   }
 }
 
+function sincronizarFormulario(): void {
+  rotaSelecionada.value =
+    bancada.value?.processamento?.rota ?? bancada.value?.macroscopia?.rotaProcessamento ?? null;
+  observacaoTecnica.value = bancada.value?.processamento?.observacao ?? '';
+}
+
 async function recarregar(): Promise<void> {
   carregando.value = true;
   erroCarga.value = null;
@@ -188,6 +296,7 @@ async function recarregar(): Promise<void> {
   tentouConcluir.value = false;
   try {
     await Promise.all([store.abrirBancada(props.numero), carregarColoracoesAtivas()]);
+    sincronizarFormulario();
   } catch (erro) {
     erroCarga.value = mensagemDeErro(erro);
   } finally {
@@ -236,6 +345,29 @@ function remover(codigo: string): void {
   void executar(codigo, () => store.removerLamina(props.numero, codigo));
 }
 
+async function salvarDadosBancada(): Promise<void> {
+  if (!rotaSelecionada.value) {
+    erroAcao.value = 'Selecione a rota de processamento antes de salvar.';
+    return;
+  }
+  ocupado.value = 'bancada';
+  erroAcao.value = null;
+  try {
+    await store.salvarBancada({
+      numeroInterno: props.numero,
+      rota: rotaSelecionada.value,
+      observacao: observacaoTecnica.value.trim() || null,
+    });
+    sincronizarFormulario();
+    toast.success('Rota e observações técnicas salvas.');
+  } catch (erro) {
+    erroAcao.value = mensagemDeErro(erro);
+    toast.error(erroAcao.value);
+  } finally {
+    ocupado.value = null;
+  }
+}
+
 /** O servidor é a referência; a checagem local só destaca os cassetes sem lâmina. */
 async function concluir(): Promise<void> {
   tentouConcluir.value = true;
@@ -244,10 +376,19 @@ async function concluir(): Promise<void> {
     erroAcao.value = semLamina.map((cassete) => `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`).join(' ');
     return;
   }
+  if (!rotaSelecionada.value) {
+    erroAcao.value = 'Informe a rota de processamento (Histotécnico ou Manual) antes de concluir.';
+    return;
+  }
   ocupado.value = 'conclusao';
   erroAcao.value = null;
   try {
-    await store.concluir(props.numero);
+    await store.concluir({
+      numeroInterno: props.numero,
+      rota: rotaSelecionada.value,
+      observacao: observacaoTecnica.value.trim() || null,
+    });
+    sincronizarFormulario();
     toast.success(`Processamento do caso ${props.numero} concluído. Encaminhado à Microscopia.`);
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);

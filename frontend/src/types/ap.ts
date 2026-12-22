@@ -767,7 +767,26 @@ export interface LaminaProcessamento {
   criadoEm: string;
 }
 
-/** Bancada do Processamento: caso, dados da macro, cassetes e lâminas. */
+export interface DadosBancadaProcessamento {
+  rota: RotaProcessamento | null;
+  observacao: string | null;
+  atualizadoPor: Responsavel | null;
+  atualizadoEm: string | null;
+}
+
+export interface SalvarBancadaProcessamentoInput {
+  numeroInterno: string;
+  rota: RotaProcessamento;
+  observacao?: string | null;
+}
+
+export interface ConcluirProcessamentoInput {
+  numeroInterno: string;
+  rota?: RotaProcessamento | null;
+  observacao?: string | null;
+}
+
+/** Bancada do Processamento: caso, dados da macro, rota/observações, cassetes e lâminas. */
 export interface BancadaProcessamento {
   caso: BancadaMacroscopia['caso'];
   amostras: AmostraMacroscopia[];
@@ -783,6 +802,8 @@ export interface BancadaProcessamento {
     responsavel: Responsavel;
     registradoEm: string | null;
   } | null;
+  /** Rota confirmada/ajustada e observações técnicas salvas no Processamento. */
+  processamento?: DadosBancadaProcessamento | null;
   cassetes: CasseteMacroscopia[];
   laminas: LaminaProcessamento[];
   /** H&E e colorações especiais ativas, em código. */

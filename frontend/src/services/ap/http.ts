@@ -155,12 +155,16 @@ export const processamentoServiceHttp: ProcessamentoService = {
   registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/processamento/chegadas', { codigo })),
   obterBancada: (numeroInterno) =>
     requisicao(() => api.get('/api/ap/processamento/bancada', { params: { numero: numeroInterno } })),
+  salvarBancada: (input) => requisicao(() => api.put('/api/ap/processamento/bancada', input)),
   gerarLaminasSugeridas: (numeroInterno) =>
     requisicao(() => api.post('/api/ap/processamento/laminas/sugeridas', { numeroInterno })),
   criarLamina: (input) => requisicao(() => api.post('/api/ap/processamento/laminas', input)),
   removerLamina: (numeroInterno, codigo) =>
     requisicao(() => api.delete('/api/ap/processamento/laminas', { params: { numero: numeroInterno, codigo } })),
-  concluir: (numeroInterno) => requisicao(() => api.post('/api/ap/processamento/conclusao', { numeroInterno })),
+  concluir: (input) =>
+    requisicao(() =>
+      api.post('/api/ap/processamento/conclusao', typeof input === 'string' ? { numeroInterno: input } : input),
+    ),
 };
 
 /** Cadastro de máscaras (`mascaras:gerenciar`) e máscaras ativas da bancada (`macroscopia:registrar`). */

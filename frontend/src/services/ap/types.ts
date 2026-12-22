@@ -20,6 +20,7 @@ import type {
   ColoracaoEspecialItem,
   ConcluirExameIhqInput,
   ConcluirMacroscopiaInput,
+  ConcluirProcessamentoInput,
   ConcluirRodadaIhqInput,
   ConfirmarEntradaInput,
   CriarRodadaExternaIhqInput,
@@ -54,6 +55,7 @@ import type {
   ResultadoNaoConformidadeMacroscopia,
   ResultadoRetornoExternoIhq,
   ResultadoRodadaIhq,
+  SalvarBancadaProcessamentoInput,
   SituacaoDevolucao,
   SituacaoFilaMacroscopia,
   SolicitacaoAghu,
@@ -160,16 +162,18 @@ export interface ProcessamentoService {
   listarFila(situacao?: SituacaoFilaMacroscopia): Promise<ItemFilaMacroscopia[]>;
   /** Assume o caso pelo número interno, pelo código do cassete ou pela etiqueta AGHU. */
   registrarChegada(codigo: string, usuario: Responsavel): Promise<ResultadoChegadaMacroscopia>;
-  /** Caso, dados da macro, cassetes e lâminas. */
+  /** Caso, dados da macro, rota/observações, cassetes e lâminas. */
   obterBancada(numeroInterno: string): Promise<BancadaProcessamento>;
+  /** Salva/confirma rota e observações técnicas na bancada. */
+  salvarBancada(input: SalvarBancadaProcessamentoInput, usuario: Responsavel): Promise<BancadaProcessamento>;
   /** Uma H&E e uma lâmina por coloração especial para cada cassete ainda sem lâmina. */
   gerarLaminasSugeridas(numeroInterno: string, usuario: Responsavel): Promise<LaminasProcessamento>;
   /** Lâmina avulsa sob o cassete (nova lâmina ou coloração a mais). */
   criarLamina(input: NovaLaminaInput, usuario: Responsavel): Promise<LaminasProcessamento>;
   /** Remoção lógica antes da conclusão. */
   removerLamina(numeroInterno: string, codigo: string, usuario: Responsavel): Promise<LaminasProcessamento>;
-  /** Exige lâmina em todo cassete e encaminha à Microscopia; lança 422 com as pendências. */
-  concluir(numeroInterno: string, usuario: Responsavel): Promise<BancadaProcessamento>;
+  /** Exige lâmina em todo cassete e rota efetiva, encaminhando à Microscopia; lança 422 com as pendências. */
+  concluir(input: ConcluirProcessamentoInput | string, usuario: Responsavel): Promise<BancadaProcessamento>;
 }
 
 /** Cadastro de máscaras de texto (coordenação) e consulta das ativas pela bancada. */

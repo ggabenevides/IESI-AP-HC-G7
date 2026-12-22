@@ -3,7 +3,16 @@
  * `src/controllers/processamento_controller.py` (lâminas por cassete e conclusão).
  */
 import { db } from '../../../mocks/ap/db';
-import type { BancadaProcessamento, CasoAp, CasseteMacroscopia, ItemMaterial, LaminaProcessamento, Responsavel, SituacaoFilaMacroscopia } from '../../../types/ap';
+import type {
+  BancadaProcessamento,
+  CasoAp,
+  CasseteMacroscopia,
+  DadosBancadaProcessamento,
+  ItemMaterial,
+  LaminaProcessamento,
+  Responsavel,
+  SituacaoFilaMacroscopia,
+} from '../../../types/ap';
 import { ETAPAS } from '../../../constants/ap';
 import { ServiceError, type ProcessamentoService } from '../types';
 import { coloracoesAtivasMock, nomesColoracoesLaminaMock } from './catalogoServiceMock';
@@ -28,6 +37,8 @@ const TIPOS_EXAME = new Set(['HP']);
 type LaminaMock = LaminaProcessamento & { removidoEm?: string };
 /** Lâminas por número interno, inclusive as removidas (código e sequência nunca reaproveitados). */
 const laminasPorCaso = new Map<string, LaminaMock[]>();
+/** Rota e observações técnicas salvas na bancada por caso. */
+const dadosBancadaPorCaso = new Map<string, DadosBancadaProcessamento & { ocorrenciaId?: number }>();
 
 function laminasAtivas(numeroInterno: string, cassetes: CasseteMacroscopia[]): LaminaProcessamento[] {
   const posicao = new Map(cassetes.map((item, indice) => [item.codigo, indice]));
@@ -53,6 +64,18 @@ function bancada(caso: CasoAp): BancadaProcessamento {
   const macro = ultimoRegistroConcluido(caso.numeroInterno);
   const cassetes = cassetesAtivos(caso.numeroInterno);
   const concluidas = caso.etapas.filter((item) => item.etapa === ETAPA && item.status === 'CONCLUIDA');
+  const ultimaConclusao = concluidas.length ? { ...concluidas[concluidas.length - 1] } : null;
+  const salvo = dadosBancadaPorCaso.get(caso.numeroInterno);
+  const ocorrenciaRef = ocorrencia?.sequencia ?? ultimaConclusao?.sequencia;
+  const processamento =
+    salvo && (salvo.ocorrenciaId === undefined || ocorrenciaRef === undefined || salvo.ocorrenciaId === ocorrenciaRef)
+      ? {
+          rota: salvo.rota,
+          observacao: salvo.observacao,
+          atualizadoPor: salvo.atualizadoPor,
+          atualizadoEm: salvo.atualizadoEm,
+        }
+      : null;
   return {
     caso: copia({
       numeroInterno: caso.numeroInterno, tipoExame: caso.tipoExame, status: caso.status, etapaAtual: caso.etapaAtual,
@@ -61,12 +84,13 @@ function bancada(caso: CasoAp): BancadaProcessamento {
     }),
     amostras: amostrasDoCaso(caso),
     ocorrencia: ocorrencia ? { ...ocorrencia } : null,
-    ultimaConclusao: concluidas.length ? { ...concluidas[concluidas.length - 1] } : null,
+    ultimaConclusao,
     editavel: ocorrencia?.status === 'EM_ANDAMENTO' && !STATUS_BLOQUEADOS[caso.status] && TIPOS_EXAME.has(caso.tipoExame),
     macroscopia: macro
       ? { tipoMaterial: macro.tipoMaterial, rotaProcessamento: macro.rotaProcessamento, sobraEmFixador: macro.sobraEmFixador,
           responsavel: macro.responsavel, registradoEm: macro.registradoEm }
       : null,
+    processamento,
     cassetes,
     laminas: laminasAtivas(caso.numeroInterno, cassetes),
     catalogoColoracoes: [{ codigo: 'HE', nome: 'H&E' }, ...coloracoesAtivasMock()],
@@ -150,6 +174,31 @@ export const processamentoServiceMock: ProcessamentoService = {
     return bancada(casoExistente(numeroInterno));
   },
 
+  async salvarBancada(input, usuario) {
+    await latencia();
+    const caso = casoExistente(input.numeroInterno);
+    const ocorrencia = ocorrenciaEditavel(caso);
+    const rotaMacro = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento ?? null;
+    const anterior = dadosBancadaPorCaso.get(caso.numeroInterno);
+    const obsLimpa = input.observacao?.trim() || null;
+    const agora = agoraIso();
+    dadosBancadaPorCaso.set(caso.numeroInterno, {
+      ocorrenciaId: ocorrencia.sequencia,
+      rota: input.rota,
+      observacao: obsLimpa,
+      atualizadoPor: usuario,
+      atualizadoEm: agora,
+    });
+    registrarAuditoria(
+      usuario,
+      'PROCESSAMENTO_BANCADA_ATUALIZADA',
+      `caso_ap:${caso.numeroInterno}`,
+      { rota: anterior?.rota ?? rotaMacro, observacao: anterior?.observacao ?? null },
+      { rota: input.rota, rotaAlterada: Boolean(rotaMacro && input.rota !== rotaMacro), observacao: obsLimpa },
+    );
+    return bancada(caso);
+  },
+
   async gerarLaminasSugeridas(numeroInterno, usuario) {
     await latencia();
     const caso = casoExistente(numeroInterno);
@@ -192,9 +241,10 @@ export const processamentoServiceMock: ProcessamentoService = {
     return resposta(caso);
   },
 
-  async concluir(numeroInterno, usuario) {
+  async concluir(entrada, usuario) {
     await latencia();
-    const caso = casoExistente(numeroInterno);
+    const dados = typeof entrada === 'string' ? { numeroInterno: entrada } : entrada;
+    const caso = casoExistente(dados.numeroInterno);
     const ocorrencia = ocorrenciaEditavel(caso);
     const cassetes = cassetesAtivos(caso.numeroInterno);
     const laminas = laminasAtivas(caso.numeroInterno, cassetes);
@@ -203,27 +253,49 @@ export const processamentoServiceMock: ProcessamentoService = {
       .filter((cassete) => !laminas.some((item) => item.codigoCassete === cassete.codigo))
       .map((cassete) => `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`);
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
+    const rotaMacro = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento ?? null;
+    const salvo = dadosBancadaPorCaso.get(caso.numeroInterno);
+    const rotaEfetiva = dados.rota ?? salvo?.rota ?? rotaMacro;
+    if (!rotaEfetiva) {
+      throw new ServiceError(422, 'Informe a rota de processamento (Histotécnico ou Manual) antes de concluir.');
+    }
+    const obsEfetiva =
+      'observacao' in dados ? (dados.observacao?.trim() || null) : (salvo?.observacao ?? null);
     const agora = agoraIso();
     Object.assign(ocorrencia, { status: 'CONCLUIDA', concluidaEm: agora, responsavelFim: usuario });
     caso.etapas.push({ etapa: 'MICROSCOPIA', sequencia: Math.max(...caso.etapas.map((e) => e.sequencia)) + 1, status: 'PENDENTE' });
     Object.assign(caso, { status: 'EM_MICROSCOPIA', etapaAtual: 'MICROSCOPIA', etapaAtualDesde: agora });
-    const rota = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento;
+    dadosBancadaPorCaso.set(caso.numeroInterno, {
+      ocorrenciaId: ocorrencia.sequencia,
+      rota: rotaEfetiva,
+      observacao: obsEfetiva,
+      atualizadoPor: usuario,
+      atualizadoEm: agora,
+    });
     const nomes = nomesColoracoesLaminaMock();
     const nome = (codigo: string) => nomes[codigo] ?? codigo;
+    const campos = [
+      { rotulo: 'Rota de processamento', valor: ROTULOS_ROTA[rotaEfetiva] },
+      { rotulo: 'Lâminas', valor: `${laminas.length} lâmina${laminas.length !== 1 ? 's' : ''} · ${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''}` },
+      ...cassetes.map((cassete) => ({
+        rotulo: `Cassete ${cassete.rotulo}`,
+        valor: laminas.filter((item) => item.codigoCassete === cassete.codigo).map((item) => `${item.rotulo} (${nome(item.coloracao)})`).join(', '),
+      })),
+    ];
+    if (obsEfetiva) campos.push({ rotulo: 'Observações técnicas', valor: obsEfetiva });
     caso.registros.push({
       etapa: 'PROCESSAMENTO', titulo: 'Processamento técnico', responsavel: usuario, registradoEm: agora,
-      campos: [
-        { rotulo: 'Rota de processamento', valor: rota ? ROTULOS_ROTA[rota] : 'Não informada' },
-        { rotulo: 'Lâminas', valor: `${laminas.length} lâmina${laminas.length !== 1 ? 's' : ''} · ${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''}` },
-        ...cassetes.map((cassete) => ({
-          rotulo: `Cassete ${cassete.rotulo}`,
-          valor: laminas.filter((item) => item.codigoCassete === cassete.codigo).map((item) => `${item.rotulo} (${nome(item.coloracao)})`).join(', '),
-        })),
-      ],
+      campos,
     });
     registrarHistorico(caso, usuario, 'Processamento', 'PROCESSAMENTO_CONCLUIDO', 'Processamento concluído',
       `${laminas.length} ${laminas.length === 1 ? 'lâmina' : 'lâminas'} de ${cassetes.length} ${cassetes.length === 1 ? 'cassete' : 'cassetes'}. Encaminhado para Microscopia.`);
-    registrarAuditoria(usuario, 'PROCESSAMENTO_CONCLUIDO', `caso_ap:${caso.numeroInterno}`, null, { status: caso.status, etapaAtual: caso.etapaAtual });
+    registrarAuditoria(
+      usuario,
+      'PROCESSAMENTO_CONCLUIDO',
+      `caso_ap:${caso.numeroInterno}`,
+      { rotaProcessamento: rotaMacro },
+      { status: caso.status, etapaAtual: caso.etapaAtual, rotaProcessamento: rotaEfetiva, observacao: obsEfetiva },
+    );
     return bancada(caso);
   },
 };
