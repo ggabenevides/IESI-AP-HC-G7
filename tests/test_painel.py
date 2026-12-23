@@ -329,7 +329,7 @@ def test_ihq_paralela_conta_na_microscopia_e_na_ihq_com_entrada_propria():
 def test_ihq_concluida_nao_serve_de_entrada_para_etapa_linear():
     """A Aprovação entra pela conclusão da Microscopia, mesmo que a IHQ paralela tenha terminado depois."""
     agora = datetime(2026, 12, 10, 15, 0, tzinfo=timezone.utc)
-    casos = [{"numeroInterno": "HP-2", "tipoExame": "HP", "status": "AGUARDANDO_APROVACAO", "urgente": False}]
+    casos = [{"numeroInterno": "HP-2", "tipoExame": "HP", "status": "PRE_LAUDADO", "urgente": False}]
     ocorrencias = [
         ocorrencia("HP-2", "MICROSCOPIA", 1, "CONCLUIDA", "2026-12-10T05:00:00Z"),  # há 10 h
         {

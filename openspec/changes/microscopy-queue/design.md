@@ -18,13 +18,13 @@ O catálogo de permissões não tem nada específico de Microscopia. Residente e
 **Non-Goals:**
 - Parecer, aprovação, devolução e histórico de microscopia (changes seguintes).
 - Alterar status ou etapa de qualquer caso, ou criar casos reais em `EM_MICROSCOPIA`.
-- Fila de outros tipos de exame, "recebimento na etapa" (D-005) e lista de `AGUARDANDO_APROVACAO`.
+- Fila de outros tipos de exame, "recebimento na etapa" (D-005) e lista de `PRE_LAUDADO`.
 - Novo provider, nova tabela ou migração.
 
 ## Decisions
 
 ### 1. Elegibilidade da fila
-- **Decisão:** um caso entra na fila quando `tipoExame == "HP"`, `status == "EM_MICROSCOPIA"` e `etapaAtual == "MICROSCOPIA"`. Qualquer outro status (cancelado, devolvido, concluído, arquivado, aguardando aprovação) ou etapa fica fora. Não se infere elegibilidade pela etapa sozinha.
+- **Decisão:** um caso entra na fila quando `tipoExame == "HP"`, `status == "EM_MICROSCOPIA"` e `etapaAtual == "MICROSCOPIA"`. Qualquer outro status (cancelado, devolvido, concluído, arquivado, pré-laudado) ou etapa fica fora. Não se infere elegibilidade pela etapa sozinha.
 - **Motivo:** segue o roteiro (6.2) e evita que casos `REVISAO`, que a Recepção já cria com etapa Microscopia mas status `RECEBIDO`, apareçam por engano.
 - **Alternativa descartada:** filtrar só por etapa. Incluiria casos que ainda não foram liberados para a microscopia.
 

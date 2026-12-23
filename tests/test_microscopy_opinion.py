@@ -134,7 +134,7 @@ def test_envio_conclui_microscopia_e_abre_aprovacao(client):
     resposta = enviar(client, numero)
     assert resposta.status_code == 200, resposta.text
     corpo = resposta.json()
-    assert corpo["caso"]["status"] == "AGUARDANDO_APROVACAO" and corpo["caso"]["etapaAtual"] == "APROVACAO"
+    assert corpo["caso"]["status"] == "PRE_LAUDADO" and corpo["caso"]["etapaAtual"] == "APROVACAO"
     parecer = corpo["atual"]
     assert parecer["status"] == "EM_REVISAO" and parecer["texto"] == TEXTO
     assert parecer["autor"]["login"] == "residente" and parecer["registradoEm"]
@@ -172,7 +172,7 @@ def test_administrador_e_perfil_combinado_recebem_403(client, usuario):
     enviar(client, numero)
     assert aprovar(client, numero, usuario).status_code == 403
     assert devolver(client, numero, usuario=usuario).status_code == 403
-    assert client.get(PARECER, headers=token(client, "admin"), params={"numero": numero}).json()["caso"]["status"] == "AGUARDANDO_APROVACAO"
+    assert client.get(PARECER, headers=token(client, "admin"), params={"numero": numero}).json()["caso"]["status"] == "PRE_LAUDADO"
 
 
 @pytest.mark.parametrize("motivo", ["", "   "])
@@ -214,7 +214,7 @@ def test_reenvio_cria_versao_2_e_substitui_a_1(client):
     assert [(item["versao"], item["status"]) for item in versoes] == [(1, "SUBSTITUIDO"), (2, "EM_REVISAO")]
     assert versoes[1]["versaoAnteriorId"] == v1["id"]
     assert versoes[0]["motivoDevolucao"] == "Descrever a extensão da metaplasia."
-    assert resposta.json()["caso"]["status"] == "AGUARDANDO_APROVACAO"
+    assert resposta.json()["caso"]["status"] == "PRE_LAUDADO"
 
 
 def test_aprovacao_conclui_o_caso(client):

@@ -21,7 +21,7 @@ A fila é a primeira entrega do módulo e a menos dependente das decisões em ab
 - **Dados de demonstração:**
   - Como Macroscopia e Processamento ainda não movem casos HP para `EM_MICROSCOPIA`, a demonstração reaproveita o fixture fictício já existente (`reception_demo.json`), que só é carregado com o provider mock em desenvolvimento/teste. Os testes criam seus próprios casos. Dados de demonstração nunca substituem dados reais nem servem de fallback para erros da API.
 
-Fora desta mudança: parecer, revisão/aprovação e devolução (próximos changes), recebimento do caso na etapa (D-005), onde o patologista encontra casos `AGUARDANDO_APROVACAO`, outros tipos de exame (CG, CCV, CO, Revisão), complementos diagnósticos e qualquer escrita no AGHU.
+Fora desta mudança: parecer, revisão/aprovação e devolução (próximos changes), recebimento do caso na etapa (D-005), onde o patologista encontra casos `PRE_LAUDADO`, outros tipos de exame (CG, CCV, CO, Revisão), complementos diagnósticos e qualquer escrita no AGHU.
 
 ## Capabilities
 

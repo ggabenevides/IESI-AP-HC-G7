@@ -132,8 +132,8 @@ const atual = computed(() => store.parecer?.atual ?? null);
 const emRevisao = computed(() => (atual.value?.status === 'EM_REVISAO' ? atual.value : null));
 const aprovada = computed(() => (atual.value?.status === 'APROVADO' ? atual.value : null));
 const concluido = computed(() => store.parecer?.caso.status === 'LAUDO_CONCLUIDO' && !!aprovada.value);
-/** Os botões só aparecem com o caso aguardando aprovação e uma versão em revisão; o servidor revalida. */
-const podeRevisar = computed(() => store.parecer?.caso.status === 'AGUARDANDO_APROVACAO');
+/** Os botões só aparecem com o caso pré-laudado e uma versão em revisão; o servidor revalida. */
+const podeRevisar = computed(() => store.parecer?.caso.status === 'PRE_LAUDADO');
 
 /** Por que não há o que revisar (já revisado, devolvido ou ainda na microscopia). */
 const situacao = computed(() => {

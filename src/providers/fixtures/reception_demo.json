@@ -2114,7 +2114,7 @@
         "situacaoRecepcao": "RECEBIDA",
         "casoNumero": "HP-0004/26"
       },
-      "status": "AGUARDANDO_APROVACAO",
+      "status": "PRE_LAUDADO",
       "etapaAtual": "APROVACAO",
       "etapaAtualDesde": "2026-11-08T16:48:00.000Z",
       "dataEntradaSap": "2026-10-28T12:00:00.000Z",
@@ -4614,7 +4614,7 @@
         "situacaoRecepcao": "RECEBIDA",
         "casoNumero": "CCV-0001/26"
       },
-      "status": "AGUARDANDO_APROVACAO",
+      "status": "PRE_LAUDADO",
       "etapaAtual": "APROVACAO",
       "etapaAtualDesde": "2026-11-09T07:12:00.000Z",
       "dataEntradaSap": "2026-10-30T12:00:00.000Z",

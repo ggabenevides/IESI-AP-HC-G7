@@ -10,7 +10,7 @@ O fluxo HP termina hoje na fila da Microscopia: o residente não tem onde regist
 - **Parecer preliminar (D-001)**, em `registro_diagnostico` tipo `PARECER_PRELIMINAR`:
   - consulta do parecer atual e das versões;
   - rascunho que pode ficar vazio ou incompleto e é recuperado depois;
-  - envio, que exige texto preenchido e o caso HP em `EM_MICROSCOPIA` na etapa Microscopia. Ele conclui a ocorrência MICROSCOPIA e abre APROVACAO (`AGUARDANDO_APROVACAO`).
+  - envio, que exige texto preenchido e o caso HP em `EM_MICROSCOPIA` na etapa Microscopia. Ele conclui a ocorrência MICROSCOPIA e abre APROVACAO (`PRE_LAUDADO`).
 - **Revisão pelo patologista (D-002/D-003):**
   - fila de aprovação, com urgentes primeiro;
   - devolução com motivo obrigatório: reabre a Microscopia e preserva a versão devolvida;

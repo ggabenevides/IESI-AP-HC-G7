@@ -73,7 +73,7 @@ editada unilateralmente.
   3. **Para quem volta:** para o residente que **enviou** o parecer (`autor_id`
      da versão devolvida). O caso volta a aparecer na fila desse residente, com
      indicação de "devolvido" e o motivo visível.
-  4. **Estado do caso:** sai de `AGUARDANDO_APROVACAO` e volta para
+  4. **Estado do caso:** sai de `PRE_LAUDADO` e volta para
      `EM_MICROSCOPIA`, com a etapa atual de volta em Microscopia.
   5. **Estado do parecer:** a versão devolvida é preservada, sem apagar nem
      sobrescrever. O motivo, o patologista e a data e hora ficam gravados com ela.
@@ -171,7 +171,7 @@ editada unilateralmente.
      (`reception_demo.json`, caso `HP-0005/26`), carregado só com o provider mock em
      desenvolvimento/teste e nunca como fallback. Os testes criam os próprios casos.
      Não há marca de "simulado" por caso, pois todo o fixture é fictício.
-- **Fora do change:** onde o patologista encontra casos `AGUARDANDO_APROVACAO` (vai
+- **Fora do change:** onde o patologista encontra casos `PRE_LAUDADO` (vai
   para o change de revisão) e o recebimento na etapa (D-005).
 - **Referências:** roteiro, seções 6.2 e 1 (integrações provisórias); CARE-RF011.
 

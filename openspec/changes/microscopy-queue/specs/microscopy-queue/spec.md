@@ -3,14 +3,14 @@
 ## ADDED Requirements
 
 ### Requirement: Elegibilidade da fila da Microscopia
-O sistema SHALL listar na fila da Microscopia somente os casos do tipo `HP` com status `EM_MICROSCOPIA` e etapa atual `MICROSCOPIA`. Casos cancelados, devolvidos, concluídos, arquivados, aguardando aprovação, de outros tipos de exame ou em outra etapa SHALL NOT aparecer como trabalho ativo. A elegibilidade SHALL NOT ser inferida apenas pela etapa.
+O sistema SHALL listar na fila da Microscopia somente os casos do tipo `HP` com status `EM_MICROSCOPIA` e etapa atual `MICROSCOPIA`. Casos cancelados, devolvidos, concluídos, arquivados, pré-laudados, de outros tipos de exame ou em outra etapa SHALL NOT aparecer como trabalho ativo. A elegibilidade SHALL NOT ser inferida apenas pela etapa.
 
 #### Scenario: Caso HP em microscopia
 - **WHEN** existe um caso HP com status `EM_MICROSCOPIA` e etapa `MICROSCOPIA`
 - **THEN** o caso aparece na fila
 
 #### Scenario: Caso fora de microscopia
-- **WHEN** existe um caso HP em `EM_PROCESSAMENTO`, `AGUARDANDO_APROVACAO`, `CANCELADO`, `DEVOLVIDO` ou `ARQUIVADO`
+- **WHEN** existe um caso HP em `EM_PROCESSAMENTO`, `PRE_LAUDADO`, `CANCELADO`, `DEVOLVIDO` ou `ARQUIVADO`
 - **THEN** o caso não aparece na fila
 
 #### Scenario: Outro tipo de exame

@@ -90,7 +90,7 @@ export const STATUS_CASO: Record<StatusCaso, { rotulo: string; variante: BadgeVa
   EM_IHQ: { rotulo: 'Em IHQ', variante: 'info' },
   IHQ_AGUARDANDO_EXTERNO: { rotulo: 'IHQ – aguardando laboratório externo', variante: 'warning' },
   EM_MICROSCOPIA: { rotulo: 'Em microscopia', variante: 'info' },
-  AGUARDANDO_APROVACAO: { rotulo: 'Aguardando aprovação', variante: 'warning' },
+  PRE_LAUDADO: { rotulo: 'Pré-laudado', variante: 'warning' },
   LAUDO_CONCLUIDO: { rotulo: 'Laudo concluído', variante: 'success' },
   EM_ARQUIVAMENTO: { rotulo: 'Em arquivamento', variante: 'primary' },
   ARQUIVADO: { rotulo: 'Arquivado', variante: 'success' },
