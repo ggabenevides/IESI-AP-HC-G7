@@ -173,7 +173,8 @@ Para desenvolvimento local:
    ```
 
 4. Acesse `http://localhost:5173` e, para a API, `http://localhost:8000/docs`.
-   `AP_REQUEST_FIXTURE=demo` carrega exemplos fictícios no backend. O mock
+   `AP_REQUEST_FIXTURE=demo` carrega exemplos fictícios no backend
+   (`csv` carrega a Recepção a partir do CSV do AGHU; ver [SETUP](../../SETUP.md)). O mock
    local do navegador é independente e deve ser usado apenas quando escolhido
    explicitamente. Use as identidades de teste descritas em
    [Autenticação](../../AUTHENTICATION.md).
