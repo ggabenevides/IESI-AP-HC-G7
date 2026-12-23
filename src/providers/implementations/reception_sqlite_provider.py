@@ -21,6 +21,7 @@ from ...models.ap_reception import (
 )
 from ..interfaces.reception_provider_interface import ReceptionProviderInterface
 from ...helpers.caso_etapa_helper import etapas_para_backfill
+from ...helpers.fluxo_helper import STATUS_CASO_RENOMEADOS
 from ...helpers.laudo_macroscopia_helper import registro_etapa
 from .caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
 from .ihq_sqlite_provider import IhqSqliteProvider
@@ -230,6 +231,28 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             )
             await self.session.execute(comando)
         await self.session.commit()
+
+    async def sincronizar_status_renomeados(self) -> int:
+        """Troca nomes antigos de status de caso pelos atuais (coluna e payload).
+
+        Equivalente em runtime da migração Alembic, para bancos criados por `create_all`.
+        Histórico e auditoria ficam como foram gravados.
+
+        Returns:
+            Quantidade de casos convertidos.
+        """
+        convertidos = 0
+        for antigo, novo in STATUS_CASO_RENOMEADOS.items():
+            resultado = await self.session.execute(
+                update(ApCaso)
+                .where(ApCaso.status == antigo)
+                .values(
+                    status=novo,
+                    payload=func.json_set(ApCaso.payload, "$.status", novo),
+                )
+            )
+            convertidos += resultado.rowcount or 0
+        return convertidos
 
     async def buscar_solicitacao(self, codigo: str) -> dict[str, Any] | None:
         """Busca um grupo pelo identificador composto, sem depender da origem."""

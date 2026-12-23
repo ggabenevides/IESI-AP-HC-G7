@@ -2,7 +2,7 @@
 
 Transições (todas validadas aqui, 409 para estado errado):
 - rascunho: livre enquanto o caso está na Microscopia (D-001);
-- envio: texto obrigatório; conclui MICROSCOPIA e abre APROVACAO (AGUARDANDO_APROVACAO);
+- envio: texto obrigatório; conclui MICROSCOPIA e abre APROVACAO (PRE_LAUDADO);
 - devolução: motivo obrigatório; conclui APROVACAO e reabre MICROSCOPIA (D-003). Nunca usa o
   status de caso DEVOLVIDO, que é devolução de material;
 - aprovação: conclui APROVACAO, abre ARQUIVO e conclui o caso como LAUDO_CONCLUIDO (D-008, provisória).
@@ -27,7 +27,7 @@ TIPO_EXAME = "HP"
 ETAPA_MICROSCOPIA = "MICROSCOPIA"
 ETAPA_APROVACAO = "APROVACAO"
 STATUS_EM_MICROSCOPIA = STATUS_CASO_POR_ETAPA[ETAPA_MICROSCOPIA]
-STATUS_AGUARDANDO_APROVACAO = STATUS_CASO_POR_ETAPA[ETAPA_APROVACAO]
+STATUS_PRE_LAUDADO = STATUS_CASO_POR_ETAPA[ETAPA_APROVACAO]
 # D-008: a aprovação conclui o caso. Explícito: STATUS_CASO_POR_ETAPA["ARQUIVO"] daria EM_ARQUIVAMENTO.
 STATUS_LAUDO_CONCLUIDO = "LAUDO_CONCLUIDO"
 SETOR_MICROSCOPIA = "Microscopia"
@@ -191,9 +191,9 @@ class ParecerController:
     # --- patologista -------------------------------------------------------------------------
 
     async def _em_revisao(self, numero: str, acao: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-        """Caso aguardando aprovação, ocorrência APROVACAO ativa e versão EM_REVISAO."""
+        """Caso pré-laudado, ocorrência APROVACAO ativa e versão EM_REVISAO."""
         caso = await self._caso(numero)
-        ocorrencia = await self._ocorrencia_ativa(caso, STATUS_AGUARDANDO_APROVACAO, ETAPA_APROVACAO, acao)
+        ocorrencia = await self._ocorrencia_ativa(caso, STATUS_PRE_LAUDADO, ETAPA_APROVACAO, acao)
         atual = await self._versao_atual(caso["numeroInterno"])
         if atual is None or atual["status"] != "EM_REVISAO":
             raise HTTPException(status_code=409, detail=f"O caso {caso['numeroInterno']} não tem parecer aguardando revisão.")

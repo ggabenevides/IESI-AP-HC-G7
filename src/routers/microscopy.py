@@ -85,7 +85,7 @@ async def enviar_parecer(
     usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.MICROSCOPIA_REGISTRAR_PARECER)),
     deps: _Dependencias = Depends(),
 ) -> dict[str, Any]:
-    """Envia o parecer completo à revisão (AGUARDANDO_APROVACAO)."""
+    """Envia o parecer completo à revisão (PRE_LAUDADO)."""
     try:
         return await deps.controller.enviar(entrada.numero_interno, entrada.texto, usuario, _ip_origem(request))
     except IntegrityError as erro:

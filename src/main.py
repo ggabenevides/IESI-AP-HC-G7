@@ -61,6 +61,9 @@ async def lifespan(app: FastAPI):
     # recebem as ocorrências aqui; em produção, o backfill é feito pela migração Alembic.
     if settings.ENVIRONMENT in ("development", "test", "testing"):
         async with app.state.app_db.async_session_maker() as session:
+            # Antes do backfill de etapas, que já classifica os casos pelos nomes atuais.
+            if await ReceptionSqliteProvider(session).sincronizar_status_renomeados():
+                await session.commit()
             if await CasoEtapaSqliteProvider(session).sincronizar_casos_legados():
                 await session.commit()
             # A macro legada vira registro antes dos laudos, que então ganham a versão 1.

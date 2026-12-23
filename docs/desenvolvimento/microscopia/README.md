@@ -215,7 +215,7 @@ planejamento: caixas desmarcadas não representam funcionalidades prontas.
   Reutilizar os dados de solicitação, histórico e etapas existentes; apresentar
   explicitamente carregamento, vazio, indisponibilidade e erro.
 - [ ] Definir onde os casos aguardando aprovação serão encontrados pelo
-  patologista. `AGUARDANDO_APROVACAO` é distinto da fila inicial do residente;
+  patologista. `PRE_LAUDADO` é distinto da fila inicial do residente;
   não presumir elegibilidade apenas pelo status.
 
 ### 6.3. Parecer e revisão

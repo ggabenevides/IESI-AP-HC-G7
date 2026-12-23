@@ -128,7 +128,7 @@ def test_permissao_da_fila_vai_para_residente_patologista_e_administrador():
 def test_somente_casos_hp_em_microscopia_entram_na_fila(client):
     criar_caso(client, "HP-9001/26")
     criar_caso(client, "HP-9002/26", status="EM_PROCESSAMENTO", etapa="PROCESSAMENTO")
-    criar_caso(client, "HP-9003/26", status="AGUARDANDO_APROVACAO", etapa="APROVACAO")
+    criar_caso(client, "HP-9003/26", status="PRE_LAUDADO", etapa="APROVACAO")
     criar_caso(client, "HP-9004/26", status="CANCELADO")
     criar_caso(client, "HP-9005/26", status="DEVOLVIDO")
     criar_caso(client, "HP-9006/26", status="ARQUIVADO", etapa="ARQUIVO")

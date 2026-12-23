@@ -19,8 +19,14 @@ STATUS_CASO_POR_ETAPA: dict[str, str] = {
     "IHQ": "EM_IHQ",
     "TRIAGEM_CITO": "EM_MICROSCOPIA",
     "MICROSCOPIA": "EM_MICROSCOPIA",
-    "APROVACAO": "AGUARDANDO_APROVACAO",
+    "APROVACAO": "PRE_LAUDADO",
     "ARQUIVO": "EM_ARQUIVAMENTO",
+}
+
+# Nomes antigos de status de caso → nome atual. Bancos de desenvolvimento são convertidos no
+# startup; em produção, pela migração Alembic correspondente.
+STATUS_CASO_RENOMEADOS: dict[str, str] = {
+    "AGUARDANDO_APROVACAO": "PRE_LAUDADO",
 }
 
 

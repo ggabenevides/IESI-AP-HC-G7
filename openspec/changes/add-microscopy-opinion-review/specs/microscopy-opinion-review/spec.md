@@ -16,12 +16,12 @@ O envio SHALL exigir que o caso seja HP, esteja em `EM_MICROSCOPIA` na etapa Mic
 - registrar o autor a partir da sessão e a data/hora;
 - mudar o parecer para `EM_REVISAO`;
 - concluir a ocorrência `MICROSCOPIA`;
-- abrir a ocorrência `APROVACAO` e mudar o caso para `AGUARDANDO_APROVACAO`;
+- abrir a ocorrência `APROVACAO` e mudar o caso para `PRE_LAUDADO`;
 - gravar evento no histórico e registro em `audit_logs`.
 
 #### Scenario: Envio válido
 - **WHEN** o residente envia um parecer preenchido
-- **THEN** o caso fica `AGUARDANDO_APROVACAO` na etapa Aprovação, com a Microscopia concluída e a Aprovação aberta
+- **THEN** o caso fica `PRE_LAUDADO` na etapa Aprovação, com a Microscopia concluída e a Aprovação aberta
 
 #### Scenario: Envio vazio
 - **WHEN** o residente envia um parecer vazio ou só com espaços
@@ -32,7 +32,7 @@ O envio SHALL exigir que o caso seja HP, esteja em `EM_MICROSCOPIA` na etapa Mic
 - **THEN** o servidor responde 409 com mensagem que indica o status exigido
 
 ### Requirement: Fila de aprovação do patologista
-O sistema SHALL listar ao patologista com `microscopia:revisar_parecer` os casos HP em `AGUARDANDO_APROVACAO` na etapa Aprovação. A fila SHALL trazer primeiro os urgentes e, em cada grupo, os mais antigos na etapa. Cada item SHALL ter os mesmos campos da fila da Microscopia.
+O sistema SHALL listar ao patologista com `microscopia:revisar_parecer` os casos HP em `PRE_LAUDADO` na etapa Aprovação. A fila SHALL trazer primeiro os urgentes e, em cada grupo, os mais antigos na etapa. Cada item SHALL ter os mesmos campos da fila da Microscopia.
 
 #### Scenario: Caso enviado entra na fila
 - **WHEN** um parecer é enviado para revisão
@@ -92,7 +92,7 @@ Salvar e enviar o parecer SHALL exigir `microscopia:registrar_parecer`. Listar a
 
 #### Scenario: Administrador e perfil combinado
 - **WHEN** a coordenação/administrador, inclusive com perfil combinado, chama a aprovação ou a devolução
-- **THEN** o servidor responde 403 e o caso continua aguardando aprovação
+- **THEN** o servidor responde 403 e o caso continua pré-laudado
 
 #### Scenario: Sem autenticação
 - **WHEN** a requisição não traz token válido

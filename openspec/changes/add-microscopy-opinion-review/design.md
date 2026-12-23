@@ -27,7 +27,7 @@ Os casos HP chegam à Microscopia pelo Processamento, com uma ocorrência `MICRO
   - `GET /aprovacao/fila`.
 
   O GET do parecer usa a permissão `microscopia:consultar`.
-- **Fila de aprovação:** reaproveita a projeção e a ordenação da fila da Microscopia (`MicroscopyController`), trocando só o critério (`AGUARDANDO_APROVACAO`, etapa `APROVACAO`).
+- **Fila de aprovação:** reaproveita a projeção e a ordenação da fila da Microscopia (`MicroscopyController`), trocando só o critério (`PRE_LAUDADO`, etapa `APROVACAO`).
 
 ## Risks / Trade-offs
 

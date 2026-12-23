@@ -8,7 +8,7 @@ TIPO_EXAME_FILA = "HP"
 STATUS_FILA = "EM_MICROSCOPIA"
 ETAPA_FILA = "MICROSCOPIA"
 # Fila do patologista: pareceres enviados aguardando revisão (add-microscopy-opinion-review).
-STATUS_FILA_APROVACAO = "AGUARDANDO_APROVACAO"
+STATUS_FILA_APROVACAO = "PRE_LAUDADO"
 ETAPA_FILA_APROVACAO = "APROVACAO"
 MATERIAL_NAO_INFORMADO = "Material não informado"
 

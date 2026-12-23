@@ -651,7 +651,7 @@ export function criarCargaInicial(agora: Date): MockDb {
     sol: solicitacao({ codigo: '7710457', paciente: P.iracema, tipo: 'HP', material: 'ÚTERO E ANEXOS', info: 'Miomatose uterina com sangramento uterino anormal. Histerectomia total.', origem: 'INTERNACAO', unidade: U.enfCirurgia, medico: MED.gineco, solicitadaHa: 31 }),
   });
   caso({
-    numero: 'HP-0004/26', tipo: 'HP', status: 'AGUARDANDO_APROVACAO', etapaAtual: 'APROVACAO', entradaHa: 16, procedimento: 'Biópsia por agulha grossa',
+    numero: 'HP-0004/26', tipo: 'HP', status: 'PRE_LAUDADO', etapaAtual: 'APROVACAO', entradaHa: 16, procedimento: 'Biópsia por agulha grossa',
     urgente: true,
     sol: solicitacao({ codigo: '7710593', paciente: P.wilson, tipo: 'HP', amostras: [['1', 'PRÓSTATA LOBO DIREITO – 6 FRAGMENTOS', 'EX'], ['2', 'PRÓSTATA LOBO ESQUERDO – 6 FRAGMENTOS', 'EX']], info: 'PSA elevado em controle. Toque retal com nódulo em lobo direito.', origem: 'AMBULATORIO', unidade: U.ambUro, medico: MED.uro, solicitadaHa: 17 }),
   });
@@ -701,7 +701,7 @@ export function criarCargaInicial(agora: Date): MockDb {
     sol: solicitacao({ codigo: '7711088', paciente: P.socorro, tipo: 'CG', material: 'PAAF DE TIREOIDE', info: 'Nódulo tireoidiano TI-RADS 4 em lobo esquerdo.', origem: 'AMBULATORIO', unidade: U.cabecaPescoco, medico: MED.cabecaPescoco, solicitadaHa: 8 }),
   });
   caso({
-    numero: 'CCV-0001/26', tipo: 'CCV', status: 'AGUARDANDO_APROVACAO', etapaAtual: 'APROVACAO', entradaHa: 14, procedimento: 'Coleta de citologia cérvico-vaginal',
+    numero: 'CCV-0001/26', tipo: 'CCV', status: 'PRE_LAUDADO', etapaAtual: 'APROVACAO', entradaHa: 14, procedimento: 'Coleta de citologia cérvico-vaginal',
     sol: solicitacao({ codigo: '7710805', paciente: P.rosimere, tipo: 'CCV', material: 'ESFREGAÇO CÉRVICO-VAGINAL', info: 'Rastreamento de rotina. Última coleta há 3 anos.', origem: 'AMBULATORIO', unidade: U.ambGineco, medico: MED.gineco, solicitadaHa: 15 }),
   });
   caso({

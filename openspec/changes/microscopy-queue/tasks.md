@@ -10,7 +10,7 @@
 
 ## 2. Backend: testes
 
-- [x] 2.1 Criar `tests/test_microscopy_queue.py` cobrindo: elegibilidade (só HP em `EM_MICROSCOPIA`), exclusão de cancelado, devolvido, concluído, `AGUARDANDO_APROVACAO` e de outros tipos/etapas, ordenação, projeção sem payload completo e fila vazia.
+- [x] 2.1 Criar `tests/test_microscopy_queue.py` cobrindo: elegibilidade (só HP em `EM_MICROSCOPIA`), exclusão de cancelado, devolvido, concluído, `PRE_LAUDADO` e de outros tipos/etapas, ordenação, projeção sem payload completo e fila vazia.
 - [x] 2.2 Cobrir autorização: residente e patologista acessam; recepcionista, coordenação/administrador, citotécnico e demais perfis recebem 403; sem token recebe 401; perfil combinado soma permissões sem conceder `microscopia:consultar` indevidamente.
 - [x] 2.3 Cobrir que o endpoint não altera dados nem grava `audit_logs`, e que, com o fixture de demonstração, `HP-0005/26` aparece na fila.
 - [x] 2.4 Executar os testes de Recepção e de perfis (`tests/test_reception_api.py`, `tests/test_sector_access_profiles.py`) para confirmar que não há regressão.
