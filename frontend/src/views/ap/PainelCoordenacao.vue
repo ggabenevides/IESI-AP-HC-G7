@@ -80,6 +80,39 @@
           </template>
         </DataTable>
       </Card>
+
+      <!-- Exames ativos por patologista (sem dados pessoais de pacientes - RN-05) -->
+      <Card>
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-semibold text-gray-900">Exames ativos por patologista</h2>
+            <p class="text-xs text-gray-500">Distribuição dos casos em andamento por patologista designado e pendentes de designação.</p>
+          </div>
+          <p class="text-xs text-gray-500">Cada caso ativo é contabilizado uma única vez.</p>
+        </div>
+        <p v-if="linhasPatologista.length === 0" class="py-6 text-center text-sm text-gray-500">
+          Nenhum caso ativo para distribuição no momento.
+        </p>
+        <DataTable
+          v-else
+          :headers="colunasPatologista"
+          :items="linhasPatologista"
+          :loading="store.carregando"
+          :highlight="(item) => item.pendente && item.ativos > 0"
+        >
+          <template #cell-nome="{ item }">
+            <span v-if="!item.pendente" class="font-semibold text-gray-900">{{ item.nome }}</span>
+            <Badge v-else variant="warning" size="sm">{{ item.nome }}</Badge>
+          </template>
+          <template #cell-ativos="{ item }">
+            <span class="tabular-nums" :class="item.ativos ? 'font-bold text-gray-900' : 'text-gray-400'">{{ item.ativos }}</span>
+          </template>
+          <template #cell-urgentes="{ item }">
+            <Badge v-if="item.urgentes" variant="danger">{{ item.urgentes }} {{ item.urgentes > 1 ? 'urgentes' : 'urgente' }}</Badge>
+            <span v-else class="text-gray-400">0</span>
+          </template>
+        </DataTable>
+      </Card>
     </template>
   </div>
 </template>
@@ -105,6 +138,12 @@ const colunas = [
   { text: 'Tempo médio', value: 'tempoMedio' },
   { text: 'Tempo máximo', value: 'tempoMaximo' },
   { text: 'Prazo da etapa', value: 'prazo' },
+];
+
+const colunasPatologista = [
+  { text: 'Patologista', value: 'nome' },
+  { text: 'Exames ativos', value: 'ativos' },
+  { text: 'Urgentes', value: 'urgentes' },
 ];
 
 const tituloErro = computed(() => {
@@ -154,6 +193,16 @@ const linhas = computed(() =>
 /** Estado vazio único: nenhum caso ativo e nenhuma solicitação aguardando recebimento. */
 const semAndamento = computed(
   () => !!store.resumo && !store.carregando && store.resumo.etapas.every((linha) => linha.ativos === 0),
+);
+
+const linhasPatologista = computed(() =>
+  (store.resumo?.porPatologista ?? []).map((item) => ({
+    id: item.login ?? '__pendente__',
+    nome: item.nome,
+    pendente: item.login === null,
+    ativos: item.ativos,
+    urgentes: item.urgentes,
+  })),
 );
 
 onMounted(() => {

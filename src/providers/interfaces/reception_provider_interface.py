@@ -43,6 +43,10 @@ class ReceptionProviderInterface(ABC):
     async def buscar_caso(self, numero: str) -> dict[str, Any] | None:
         """Consulta caso por número interno."""
 
+    async def buscar_caso_por_item_material(self, codigo_item: str) -> dict[str, Any] | None:
+        """Localiza o caso proprietário de um item de material ativo (`ap_itens_material.codigo`)."""
+        return None
+
     @abstractmethod
     async def salvar_caso(self, payload: dict[str, Any]) -> None:
         """Insere ou atualiza o agregado de caso."""
@@ -90,3 +94,11 @@ class ReceptionProviderInterface(ABC):
     @abstractmethod
     async def associar_ocorrencias_reabertas(self, solicitacao_id: str, caso_numero: str) -> list[dict[str, Any]]:
         """Associa ao caso as ocorrências de rejeição pré-recepção regularizadas para o grupo."""
+
+    @abstractmethod
+    async def listar_patologistas_elegiveis(self) -> list[dict[str, str]]:
+        """Lista usuários ativos no banco local que possuem perfil PATOLOGISTA_PRECEPTOR ativo."""
+
+    @abstractmethod
+    async def buscar_patologista_elegivel(self, login: str) -> dict[str, str] | None:
+        """Retorna {login, nome} se o usuário estiver ativo e possuir perfil PATOLOGISTA_PRECEPTOR ativo."""

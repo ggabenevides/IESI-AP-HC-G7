@@ -3,9 +3,19 @@
  * `src/controllers/processamento_controller.py` (lâminas por cassete e conclusão).
  */
 import { db } from '../../../mocks/ap/db';
-import type { BancadaProcessamento, CasoAp, CasseteMacroscopia, ItemMaterial, LaminaProcessamento, Responsavel, SituacaoFilaMacroscopia } from '../../../types/ap';
-import { ETAPAS, NOMES_COLORACOES_LAMINA } from '../../../constants/ap';
+import type {
+  BancadaProcessamento,
+  CasoAp,
+  CasseteMacroscopia,
+  DadosBancadaProcessamento,
+  ItemMaterial,
+  LaminaProcessamento,
+  Responsavel,
+  SituacaoFilaMacroscopia,
+} from '../../../types/ap';
+import { ETAPAS } from '../../../constants/ap';
 import { ServiceError, type ProcessamentoService } from '../types';
+import { coloracoesAtivasMock, nomesColoracoesLaminaMock } from './catalogoServiceMock';
 import {
   ROTULOS_ROTA,
   STATUS_BLOQUEADOS,
@@ -16,6 +26,7 @@ import {
   itemFila,
   localizarCaso,
   ocorrenciaAtiva,
+  prepararRetornoErroMacroscopiaMock,
   ultimoRegistroConcluido,
 } from './macroscopiaServiceMock';
 import { agoraIso, copia, latencia, montarCaso, registrarAuditoria, registrarHistorico } from './util';
@@ -25,8 +36,10 @@ const ETAPA = 'PROCESSAMENTO';
 const TIPOS_EXAME = new Set(['HP']);
 
 type LaminaMock = LaminaProcessamento & { removidoEm?: string };
-/** Lâminas por número interno, inclusive as removidas (código e sequência nunca reaproveitados). */
+/** Lâminas por número interno, inclusive as removidas (`codigo` nunca reaproveitado; `rotulo` usa o menor índice ativo livre). */
 const laminasPorCaso = new Map<string, LaminaMock[]>();
+/** Rota e observações técnicas salvas na bancada por caso. */
+const dadosBancadaPorCaso = new Map<string, DadosBancadaProcessamento & { ocorrenciaId?: number }>();
 
 function laminasAtivas(numeroInterno: string, cassetes: CasseteMacroscopia[]): LaminaProcessamento[] {
   const posicao = new Map(cassetes.map((item, indice) => [item.codigo, indice]));
@@ -52,6 +65,18 @@ function bancada(caso: CasoAp): BancadaProcessamento {
   const macro = ultimoRegistroConcluido(caso.numeroInterno);
   const cassetes = cassetesAtivos(caso.numeroInterno);
   const concluidas = caso.etapas.filter((item) => item.etapa === ETAPA && item.status === 'CONCLUIDA');
+  const ultimaConclusao = concluidas.length ? { ...concluidas[concluidas.length - 1] } : null;
+  const salvo = dadosBancadaPorCaso.get(caso.numeroInterno);
+  const ocorrenciaRef = ocorrencia?.sequencia ?? ultimaConclusao?.sequencia;
+  const processamento =
+    salvo && (salvo.ocorrenciaId === undefined || ocorrenciaRef === undefined || salvo.ocorrenciaId === ocorrenciaRef)
+      ? {
+          rota: salvo.rota,
+          observacao: salvo.observacao,
+          atualizadoPor: salvo.atualizadoPor,
+          atualizadoEm: salvo.atualizadoEm,
+        }
+      : null;
   return {
     caso: copia({
       numeroInterno: caso.numeroInterno, tipoExame: caso.tipoExame, status: caso.status, etapaAtual: caso.etapaAtual,
@@ -60,15 +85,17 @@ function bancada(caso: CasoAp): BancadaProcessamento {
     }),
     amostras: amostrasDoCaso(caso),
     ocorrencia: ocorrencia ? { ...ocorrencia } : null,
-    ultimaConclusao: concluidas.length ? { ...concluidas[concluidas.length - 1] } : null,
+    ultimaConclusao,
     editavel: ocorrencia?.status === 'EM_ANDAMENTO' && !STATUS_BLOQUEADOS[caso.status] && TIPOS_EXAME.has(caso.tipoExame),
     macroscopia: macro
       ? { tipoMaterial: macro.tipoMaterial, rotaProcessamento: macro.rotaProcessamento, sobraEmFixador: macro.sobraEmFixador,
           responsavel: macro.responsavel, registradoEm: macro.registradoEm }
       : null,
+    processamento,
     cassetes,
     laminas: laminasAtivas(caso.numeroInterno, cassetes),
-    catalogoColoracoes: Object.entries(NOMES_COLORACOES_LAMINA).map(([codigo, nome]) => ({ codigo, nome })),
+    catalogoColoracoes: [{ codigo: 'HE', nome: 'H&E' }, ...coloracoesAtivasMock()],
+    nomesColoracoes: nomesColoracoesLaminaMock(),
   };
 }
 
@@ -88,9 +115,26 @@ function ocorrenciaEditavel(caso: CasoAp) {
   return ocorrencia;
 }
 
+function proximaSequenciaAtiva(casseteCodigo: string, todas: LaminaMock[]): number {
+  const ocupadas = new Set<number>();
+  for (const item of todas) {
+    if (item.codigoCassete !== casseteCodigo || item.removidoEm) continue;
+    if (typeof item.sequencia === 'number' && item.sequencia > 0) {
+      ocupadas.add(item.sequencia);
+    } else {
+      const partes = item.rotulo.split('.');
+      const num = Number(partes[partes.length - 1]);
+      if (Number.isInteger(num) && num > 0) ocupadas.add(num);
+    }
+  }
+  let sequencia = 1;
+  while (ocupadas.has(sequencia)) sequencia += 1;
+  return sequencia;
+}
+
 function novaLamina(caso: CasoAp, cassete: CasseteMacroscopia, coloracao: string, ocorrenciaId: number, usuario: Responsavel): LaminaMock {
   const todas = laminasPorCaso.get(caso.numeroInterno) ?? [];
-  const sequencia = 1 + todas.filter((item) => item.codigoCassete === cassete.codigo).length;
+  const sequencia = proximaSequenciaAtiva(cassete.codigo, todas);
   const lamina: LaminaMock = {
     codigo: `${caso.numeroInterno}-L${todas.length + 1}`, codigoCassete: cassete.codigo,
     rotulo: `${cassete.rotulo}.${sequencia}`, rotuloCassete: cassete.rotulo, sequencia, coloracao,
@@ -148,6 +192,31 @@ export const processamentoServiceMock: ProcessamentoService = {
     return bancada(casoExistente(numeroInterno));
   },
 
+  async salvarBancada(input, usuario) {
+    await latencia();
+    const caso = casoExistente(input.numeroInterno);
+    const ocorrencia = ocorrenciaEditavel(caso);
+    const rotaMacro = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento ?? null;
+    const anterior = dadosBancadaPorCaso.get(caso.numeroInterno);
+    const obsLimpa = input.observacao?.trim() || null;
+    const agora = agoraIso();
+    dadosBancadaPorCaso.set(caso.numeroInterno, {
+      ocorrenciaId: ocorrencia.sequencia,
+      rota: input.rota,
+      observacao: obsLimpa,
+      atualizadoPor: usuario,
+      atualizadoEm: agora,
+    });
+    registrarAuditoria(
+      usuario,
+      'PROCESSAMENTO_BANCADA_ATUALIZADA',
+      `caso_ap:${caso.numeroInterno}`,
+      { rota: anterior?.rota ?? rotaMacro, observacao: anterior?.observacao ?? null },
+      { rota: input.rota, rotaAlterada: Boolean(rotaMacro && input.rota !== rotaMacro), observacao: obsLimpa },
+    );
+    return bancada(caso);
+  },
+
   async gerarLaminasSugeridas(numeroInterno, usuario) {
     await latencia();
     const caso = casoExistente(numeroInterno);
@@ -169,7 +238,8 @@ export const processamentoServiceMock: ProcessamentoService = {
     const cassete = cassetesAtivos(caso.numeroInterno).find((item) => item.codigo === codigoCassete);
     if (!cassete) throw new ServiceError(422, `O cassete ${codigoCassete} não pertence a este caso.`);
     const coloracao = input.coloracao.trim().toUpperCase();
-    if (!NOMES_COLORACOES_LAMINA[coloracao]) throw new ServiceError(422, `A coloração ${input.coloracao} não está no catálogo.`);
+    const ativas = new Set(['HE', ...coloracoesAtivasMock().map((item) => item.codigo)]);
+    if (!ativas.has(coloracao)) throw new ServiceError(422, `A coloração ${input.coloracao} não está ativa no catálogo.`);
     const criada = novaLamina(caso, cassete, coloracao, ocorrencia.sequencia, usuario);
     registrarAuditoria(usuario, 'PROCESSAMENTO_LAMINA_CRIADA', `item_material:${criada.codigo}`, null, { ...criada });
     return resposta(caso);
@@ -189,9 +259,10 @@ export const processamentoServiceMock: ProcessamentoService = {
     return resposta(caso);
   },
 
-  async concluir(numeroInterno, usuario) {
+  async concluir(entrada, usuario) {
     await latencia();
-    const caso = casoExistente(numeroInterno);
+    const dados = typeof entrada === 'string' ? { numeroInterno: entrada } : entrada;
+    const caso = casoExistente(dados.numeroInterno);
     const ocorrencia = ocorrenciaEditavel(caso);
     const cassetes = cassetesAtivos(caso.numeroInterno);
     const laminas = laminasAtivas(caso.numeroInterno, cassetes);
@@ -200,26 +271,91 @@ export const processamentoServiceMock: ProcessamentoService = {
       .filter((cassete) => !laminas.some((item) => item.codigoCassete === cassete.codigo))
       .map((cassete) => `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`);
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
+    const rotaMacro = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento ?? null;
+    const salvo = dadosBancadaPorCaso.get(caso.numeroInterno);
+    const rotaEfetiva = dados.rota ?? salvo?.rota ?? rotaMacro;
+    if (!rotaEfetiva) {
+      throw new ServiceError(422, 'Informe a rota de processamento (Histotécnico ou Manual) antes de concluir.');
+    }
+    const obsEfetiva =
+      'observacao' in dados ? (dados.observacao?.trim() || null) : (salvo?.observacao ?? null);
     const agora = agoraIso();
     Object.assign(ocorrencia, { status: 'CONCLUIDA', concluidaEm: agora, responsavelFim: usuario });
     caso.etapas.push({ etapa: 'MICROSCOPIA', sequencia: Math.max(...caso.etapas.map((e) => e.sequencia)) + 1, status: 'PENDENTE' });
     Object.assign(caso, { status: 'EM_MICROSCOPIA', etapaAtual: 'MICROSCOPIA', etapaAtualDesde: agora });
-    const rota = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento;
-    const nome = (codigo: string) => NOMES_COLORACOES_LAMINA[codigo] ?? codigo;
+    dadosBancadaPorCaso.set(caso.numeroInterno, {
+      ocorrenciaId: ocorrencia.sequencia,
+      rota: rotaEfetiva,
+      observacao: obsEfetiva,
+      atualizadoPor: usuario,
+      atualizadoEm: agora,
+    });
+    const nomes = nomesColoracoesLaminaMock();
+    const nome = (codigo: string) => nomes[codigo] ?? codigo;
+    const campos = [
+      { rotulo: 'Rota de processamento', valor: ROTULOS_ROTA[rotaEfetiva] },
+      { rotulo: 'Lâminas', valor: `${laminas.length} lâmina${laminas.length !== 1 ? 's' : ''} · ${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''}` },
+      ...cassetes.map((cassete) => ({
+        rotulo: `Cassete ${cassete.rotulo}`,
+        valor: laminas.filter((item) => item.codigoCassete === cassete.codigo).map((item) => `${item.rotulo} (${nome(item.coloracao)})`).join(', '),
+      })),
+    ];
+    if (obsEfetiva) campos.push({ rotulo: 'Observações técnicas', valor: obsEfetiva });
     caso.registros.push({
       etapa: 'PROCESSAMENTO', titulo: 'Processamento técnico', responsavel: usuario, registradoEm: agora,
-      campos: [
-        { rotulo: 'Rota de processamento', valor: rota ? ROTULOS_ROTA[rota] : 'Não informada' },
-        { rotulo: 'Lâminas', valor: `${laminas.length} lâmina${laminas.length !== 1 ? 's' : ''} · ${cassetes.length} cassete${cassetes.length !== 1 ? 's' : ''}` },
-        ...cassetes.map((cassete) => ({
-          rotulo: `Cassete ${cassete.rotulo}`,
-          valor: laminas.filter((item) => item.codigoCassete === cassete.codigo).map((item) => `${item.rotulo} (${nome(item.coloracao)})`).join(', '),
-        })),
-      ],
+      campos,
     });
     registrarHistorico(caso, usuario, 'Processamento', 'PROCESSAMENTO_CONCLUIDO', 'Processamento concluído',
       `${laminas.length} ${laminas.length === 1 ? 'lâmina' : 'lâminas'} de ${cassetes.length} ${cassetes.length === 1 ? 'cassete' : 'cassetes'}. Encaminhado para Microscopia.`);
-    registrarAuditoria(usuario, 'PROCESSAMENTO_CONCLUIDO', `caso_ap:${caso.numeroInterno}`, null, { status: caso.status, etapaAtual: caso.etapaAtual });
+    registrarAuditoria(
+      usuario,
+      'PROCESSAMENTO_CONCLUIDO',
+      `caso_ap:${caso.numeroInterno}`,
+      { rotaProcessamento: rotaMacro },
+      { status: caso.status, etapaAtual: caso.etapaAtual, rotaProcessamento: rotaEfetiva, observacao: obsEfetiva },
+    );
     return bancada(caso);
+  },
+
+  async registrarNaoConformidade(input, usuario) {
+    await latencia();
+    const caso = casoExistente(input.numeroInterno);
+    const ocorrencia = ocorrenciaAtiva(caso, ETAPA);
+    if (!ocorrencia) throw new ServiceError(409, `O caso ${caso.numeroInterno} não está ativo no Processamento.`);
+    if (input.motivo === 'OUTROS' && !input.justificativa?.trim()) {
+      throw new ServiceError(422, 'Informe a justificativa ao selecionar "Outros".');
+    }
+    const agora = agoraIso();
+    const just = input.justificativa?.trim() || undefined;
+    Object.assign(ocorrencia, { status: 'DISPENSADA', concluidaEm: agora, responsavelFim: usuario });
+    caso.naoConformidades.push({
+      id: Date.now(),
+      casoNumero: caso.numeroInterno,
+      tipo: input.motivo as never,
+      descricao: just ?? input.motivo,
+      observacao: just,
+      setor: 'Processamento',
+      etapa: 'Processamento',
+      etapaCodigo: 'PROCESSAMENTO',
+      unidadeOrigem: caso.solicitacao.unidade ?? '',
+      registradoPor: usuario,
+      registradoEm: agora,
+      status: 'ABERTA',
+    });
+    if (input.desfecho === 'RETORNO_MACROSCOPIA') {
+      const novaSequencia = Math.max(...caso.etapas.map((e) => e.sequencia)) + 1;
+      caso.etapas.push({
+        etapa: 'MACROSCOPIA',
+        sequencia: novaSequencia,
+        status: 'PENDENTE',
+        observacao: `RETORNO_ERRO_PROCESSAMENTO: ${just ?? input.motivo}`,
+      });
+      prepararRetornoErroMacroscopiaMock(caso.numeroInterno, novaSequencia, usuario);
+      Object.assign(caso, { status: 'EM_MACROSCOPIA', etapaAtual: 'MACROSCOPIA', etapaAtualDesde: agora });
+    } else {
+      caso.status = 'DEVOLVIDO';
+    }
+    registrarHistorico(caso, usuario, 'Processamento', 'NAO_CONFORMIDADE', 'Não conformidade registrada no Processamento', just);
+    return { desfecho: input.desfecho, caso: montarCaso(caso) };
   },
 };

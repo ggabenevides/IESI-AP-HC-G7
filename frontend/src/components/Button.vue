@@ -36,6 +36,7 @@ export type ButtonVariant =
   | 'success'
   | 'warning'
   | 'danger'
+  | 'danger-outline'
   | 'default'
   | 'outline';
 
@@ -96,6 +97,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     'bg-paper-warning text-white enabled:hover:bg-paper-warning-hover enabled:active:bg-paper-warning-strong',
   danger:
     'bg-paper-danger text-white enabled:hover:bg-paper-danger-hover enabled:active:bg-paper-danger-strong',
+  'danger-outline':
+    'border border-paper-danger/50 bg-white text-paper-danger-strong ' +
+    'enabled:hover:bg-paper-danger-soft enabled:active:bg-paper-danger enabled:active:text-white',
   default:
     'bg-paper-default text-white enabled:hover:bg-paper-default-hover enabled:active:brightness-75',
   outline:
@@ -105,7 +109,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 
 const variantClass = computed(() => {
   if (isDisabled.value) {
-    return props.variant === 'outline'
+    return props.variant === 'outline' || props.variant === 'danger-outline'
       ? 'bg-transparent border border-gray-300 text-gray-400'
       : 'bg-paper-disabled text-gray-500';
   }

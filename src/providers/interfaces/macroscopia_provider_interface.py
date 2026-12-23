@@ -45,6 +45,12 @@ class MacroscopiaProviderInterface(ABC):
     async def atualizar_cassete(self, codigo: str, dados: dict[str, Any]) -> dict[str, Any]:
         """Substitui o payload do cassete (inclusive a remoção lógica)."""
 
+    @abstractmethod
+    async def reatribuir_cassetes_ativos(
+        self, caso_numero: str, nova_ocorrencia_id: int
+    ) -> list[dict[str, Any]]:
+        """Reatribui cassetes ativos (`BLOCO` sem `removidoEm`) à nova ocorrência de Macroscopia."""
+
     # --- Laudo macroscópico versionado (add-macroscopy-report) ---
 
     @abstractmethod

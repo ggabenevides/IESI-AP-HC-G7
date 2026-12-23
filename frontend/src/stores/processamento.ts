@@ -4,10 +4,14 @@ import { useResponsavel } from '../composables/useResponsavel';
 import { processamentoService } from '../services/ap';
 import type {
   BancadaProcessamento,
+  ConcluirProcessamentoInput,
   ItemFilaMacroscopia,
   LaminasProcessamento,
+  NaoConformidadeProcessamentoInput,
   NovaLaminaInput,
   ResultadoChegadaMacroscopia,
+  ResultadoNaoConformidadeProcessamento,
+  SalvarBancadaProcessamentoInput,
   SituacaoFilaMacroscopia,
 } from '../types/ap';
 
@@ -44,6 +48,11 @@ export const useProcessamentoStore = defineStore('processamento', () => {
     return bancada.value;
   }
 
+  async function salvarBancada(input: SalvarBancadaProcessamentoInput): Promise<BancadaProcessamento> {
+    bancada.value = await processamentoService.salvarBancada(input, responsavel.value);
+    return bancada.value;
+  }
+
   /** Cada operação de lâmina devolve a lista inteira, que substitui a da bancada. */
   function aplicarLaminas(resultado: LaminasProcessamento): LaminasProcessamento {
     if (bancada.value) bancada.value = { ...bancada.value, laminas: resultado.laminas };
@@ -62,13 +71,20 @@ export const useProcessamentoStore = defineStore('processamento', () => {
     return aplicarLaminas(await processamentoService.removerLamina(numeroInterno, codigo, responsavel.value));
   }
 
-  async function concluir(numeroInterno: string): Promise<BancadaProcessamento> {
-    bancada.value = await processamentoService.concluir(numeroInterno, responsavel.value);
+  async function concluir(input: ConcluirProcessamentoInput | string): Promise<BancadaProcessamento> {
+    bancada.value = await processamentoService.concluir(input, responsavel.value);
     return bancada.value;
+  }
+
+  async function registrarNaoConformidade(
+    input: NaoConformidadeProcessamentoInput,
+  ): Promise<ResultadoNaoConformidadeProcessamento> {
+    return processamentoService.registrarNaoConformidade(input, responsavel.value);
   }
 
   return {
     fila, situacao, carregando, carregarFila, registrarChegada,
-    bancada, abrirBancada, gerarLaminasSugeridas, criarLamina, removerLamina, concluir,
+    bancada, abrirBancada, salvarBancada, gerarLaminasSugeridas, criarLamina, removerLamina, concluir,
+    registrarNaoConformidade,
   };
 });

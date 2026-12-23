@@ -32,6 +32,7 @@ class Permissao(StrEnum):
     RECEPCAO_REGISTRAR_NAO_CONFORMIDADE = "recepcao:registrar_nao_conformidade"
     RECEPCAO_ACIONAR_PLANTAO = "recepcao:acionar_plantao"
     CASOS_CANCELAR = "casos:cancelar"
+    CASOS_DESIGNAR_PATOLOGISTA = "casos:designar_patologista"
     DEVOLUCOES_CONSULTAR = "devolucoes:consultar"
     DEVOLUCOES_ALTERAR_SITUACAO = "devolucoes:alterar_situacao"
     MICROSCOPIA_CONSULTAR = "microscopia:consultar"
@@ -46,6 +47,7 @@ class Permissao(StrEnum):
     PROCESSAMENTO_CONCLUIR = "processamento:concluir"
     IHQ_REGISTRAR = "ihq:registrar"
     IHQ_CONCLUIR = "ihq:concluir"
+    IHQ_GERENCIAR_CATALOGOS = "ihq:gerenciar_catalogos"
     DOCUMENTOS_CONSULTAR = "documentos:consultar"
     PAINEL_CONSULTAR = "painel:consultar"
     FICHA_IMPRIMIR_LAUDO = "ficha:imprimir_laudo"
@@ -114,10 +116,12 @@ PERMISSOES_POR_PERFIL: dict[Perfil, frozenset[Permissao]] = {
     # a extensão ao patologista (RF014) aguarda o SAP.
     Perfil.COORDENACAO_ADMINISTRADOR: frozenset({Permissao.CASOS_CONSULTAR,
                                                   Permissao.MASCARAS_GERENCIAR,
+                                                  Permissao.IHQ_GERENCIAR_CATALOGOS,
                                                   Permissao.DOCUMENTOS_CONSULTAR,
                                                   Permissao.MICROSCOPIA_CONSULTAR,
                                                   Permissao.RECEPCAO_ACIONAR_PLANTAO,
                                                   Permissao.CASOS_CANCELAR,
+                                                  Permissao.CASOS_DESIGNAR_PATOLOGISTA,
                                                   Permissao.DEVOLUCOES_CONSULTAR,
                                                   Permissao.DEVOLUCOES_ALTERAR_SITUACAO,
                                                   Permissao.SEGURANCA_GERENCIAR,
@@ -186,6 +190,23 @@ def exigir_permissao(permissao: Permissao) -> Callable[..., dict]:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                                 detail="Usuário sem permissão para esta operação")
         return identidade
+    return verificar
+
+
+def exigir_alguma_permissao(*permissoes: Permissao) -> Callable[..., dict]:
+    """Cria dependência que exige ao menos uma das permissões explícitas informadas."""
+    exigidas = frozenset(permissao.value for permissao in permissoes)
+
+    async def verificar(
+        usuario: dict = Depends(auth_handler.decode_token),
+        db: AsyncSession = Depends(get_app_db_session),
+    ) -> dict:
+        identidade = await identidade_com_permissoes_locais(usuario, db)
+        if not any(permissao in exigidas for permissao in identidade["permissions"]):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="Usuário sem permissão para esta operação")
+        return identidade
+
     return verificar
 
 

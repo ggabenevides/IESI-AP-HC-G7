@@ -41,7 +41,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <!-- Rótulo em linha própria: os selos e o seletor quebram juntos em telas estreitas. -->
-        <p class="w-full text-xs text-gray-500"><span class="font-bold uppercase">Colorações especiais</span> (H&amp;E sempre feita)</p>
+        <p class="w-full text-xs text-gray-500"><span class="font-bold uppercase">Colorações especiais</span> · H&amp;E inclusa</p>
         <span
           v-for="codigo in local.coloracoesEspeciais"
           :key="codigo"
@@ -72,7 +72,17 @@
         </div>
       </div>
     </div>
-    <div class="flex items-end">
+    <div class="flex items-end gap-1.5">
+      <Button
+        v-if="cassete.codigo"
+        variant="secondary"
+        size="sm"
+        :aria-label="`Imprimir etiqueta do cassete ${cassete.rotulo}`"
+        title="Imprimir etiqueta do cassete"
+        @click="emit('imprimir', cassete)"
+      >
+        <PrinterIcon class="h-4 w-4" aria-hidden="true" />
+      </Button>
       <Button
         v-if="editavel"
         variant="secondary"
@@ -89,7 +99,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { TrashIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { PrinterIcon, TrashIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import Button from '../../Button.vue';
 import SelectBusca from '../../SelectBusca.vue';
 import type { CasseteMacroscopia, ColoracaoEspecial } from '../../../types/ap';
@@ -99,13 +109,17 @@ const props = defineProps<{
   id: string;
   cassete: CasseteMacroscopia;
   catalogo: ColoracaoEspecial[];
+  nomesColoracoes?: Record<string, string>;
   editavel: boolean;
   removendo: boolean;
   marcarPendencias: boolean;
   /** Grava a alteração; rejeita em erro (a linha volta ao valor do servidor). */
   salvar: (cassete: CasseteMacroscopia) => Promise<void>;
 }>();
-const emit = defineEmits<{ (e: 'remover', cassete: CasseteMacroscopia): void }>();
+const emit = defineEmits<{
+  (e: 'remover', cassete: CasseteMacroscopia): void;
+  (e: 'imprimir', cassete: CasseteMacroscopia): void;
+}>();
 
 const OPCOES_FRAGMENTOS = [
   ...Array.from({ length: 10 }, (_, i) => ({ valor: String(i + 1), rotulo: String(i + 1) })),
@@ -122,7 +136,10 @@ function reiniciar(): void {
 }
 watch(() => props.cassete, reiniciar, { immediate: true, deep: true });
 
-const nomes = computed(() => Object.fromEntries(props.catalogo.map((item) => [item.codigo, item.nome])));
+const nomes = computed(() => ({
+  ...Object.fromEntries(props.catalogo.map((item) => [item.codigo, item.nome])),
+  ...(props.nomesColoracoes ?? {}),
+}));
 const opcoesColoracao = computed(() =>
   props.catalogo.filter((item) => !local.coloracoesEspeciais.includes(item.codigo)).map((item) => ({ valor: item.codigo, rotulo: item.nome })),
 );

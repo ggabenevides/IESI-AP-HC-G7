@@ -255,7 +255,7 @@ def test_resposta_nao_contem_dados_identificaveis_do_paciente(client):
     for proibido in ("PACIENTE FICTICIO", "PACIENTE AGUARDANDO", "PRON-", "1970-01-01", "1980-02-02",
                      "nomePaciente", "prontuario", "dataNascimento", "codigoSolicitacao", "HP-00", "PAINEL000"):
         assert proibido not in texto
-    assert set(resposta.json()) == {"geradoEm", "totais", "etapas"}
+    assert set(resposta.json()) == {"geradoEm", "totais", "etapas", "porPatologista"}
 
 
 def test_painel_vazio_responde_sucesso_com_zeros(client):

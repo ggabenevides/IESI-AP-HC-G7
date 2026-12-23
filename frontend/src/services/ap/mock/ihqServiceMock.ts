@@ -10,6 +10,7 @@ import type {
   BlocoDisponivelIhq,
   CasoAp,
   CasoEtapa,
+  DocumentoClinico,
   ExameIhq,
   FiltrosFilaIhq,
   ItemFilaIhq,
@@ -17,11 +18,13 @@ import type {
   Responsavel,
   ResultadoChegadaIhq,
   ResultadoConclusaoIhq,
+  ResultadoRetornoExternoIhq,
   ResultadoRodadaIhq,
   RodadaIhqResumo,
   StatusExameIhq,
 } from '../../../types/ap';
 import { ServiceError, type IhqService } from '../types';
+import { anticorposAtivosMock } from './catalogoServiceMock';
 import {
   agoraIso,
   copia,
@@ -40,35 +43,10 @@ const STATUS_EXAME_ENCERRADOS = new Set<StatusExameIhq>([
 ]);
 const STATUS_CASO_EXCLUIDOS = new Set(['DEVOLVIDO', 'CANCELADO']);
 
-const CATALOGO_ANTICORPOS_MOCK: AnticorpoCatalogo[] = [
-  'HER2',
-  'PMS2',
-  'MLH1',
-  'MSH6',
-  'MSH2',
-  'P63',
-  'Ki-67',
-  'RE',
-  'RP',
-  'CD20',
-  'CD3',
-  'CD30',
-  'CDX2',
-  'CK7',
-  'CK20',
-  'TTF-1',
-  'S100',
-].map((nome, indice) => ({
-  id: indice + 1,
-  nome,
-  sigla: nome,
-  descricao: null,
-  disponivelInternamentePadrao: true,
-  ativo: true,
-}));
-
 let proximoIdRodadaMock = 100;
 let proximoIdAnticorpoRodadaMock = 1000;
+let proximoIdDocumentoMock = 500;
+const blobsDocumentosMock = new Map<number, Blob>();
 
 const RODADAS_ABERTAS = new Set<RodadaIhqResumo['status']>(['PLANEJADA', 'EM_EXECUCAO', 'AGUARDANDO_RESULTADO']);
 
@@ -130,7 +108,7 @@ function montarBancadaMock(caso: CasoAp, ihq: ExameIhq): BancadaIhq {
     ocorrencia,
     editavel,
     blocosDisponiveis: blocosAtivosDoCaso(caso),
-    catalogoAnticorpos: CATALOGO_ANTICORPOS_MOCK,
+    catalogoAnticorpos: anticorposAtivosMock(),
     rodadas: ihq.rodadas ?? [],
   });
 }
@@ -449,8 +427,9 @@ export const ihqServiceMock: IhqService = {
     if (!blocos.length || blocos.some((b) => !blocosAtivos.has(b))) {
       throw new ServiceError(422, 'Selecione ao menos um bloco ativo válido do caso de origem.');
     }
+    const catalogoAtivo = anticorposAtivosMock();
     const anticorposSelecionados = [...new Set(input.anticorpoIds)]
-      .map((id) => CATALOGO_ANTICORPOS_MOCK.find((a) => a.id === id && a.ativo))
+      .map((id) => catalogoAtivo.find((a) => a.id === id && a.ativo))
       .filter((a): a is AnticorpoCatalogo => Boolean(a));
     if (!anticorposSelecionados.length || anticorposSelecionados.length !== new Set(input.anticorpoIds).size) {
       throw new ServiceError(422, 'Selecione apenas anticorpos ativos do catálogo.');
@@ -500,6 +479,160 @@ export const ihqServiceMock: IhqService = {
     return { rodada: copia(rodada), bancada: montarBancadaMock(caso, ihq) };
   },
 
+  async criarRodadaExterna(input, usuario): Promise<ResultadoRodadaIhq> {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    exigirEditavelMock(caso, ihq);
+    const blocosAtivos = new Set(blocosAtivosDoCaso(caso).map((b) => b.codigo));
+    const blocos = [...new Set(input.blocosSelecionados.map(normalizarCodigo))];
+    if (!blocos.length || blocos.some((b) => !blocosAtivos.has(b))) {
+      throw new ServiceError(422, 'Selecione ao menos um bloco ativo válido do caso de origem.');
+    }
+    const catalogoAtivo = anticorposAtivosMock();
+    const anticorposSelecionados = [...new Set(input.anticorpoIds)]
+      .map((id) => catalogoAtivo.find((a) => a.id === id && a.ativo))
+      .filter((a): a is AnticorpoCatalogo => Boolean(a));
+    if (!anticorposSelecionados.length || anticorposSelecionados.length !== new Set(input.anticorpoIds).size) {
+      throw new ServiceError(422, 'Selecione apenas anticorpos ativos do catálogo.');
+    }
+    if (!input.enviadaEm?.trim()) {
+      throw new ServiceError(422, 'Informe uma data válida em enviadaEm.');
+    }
+    const rodadas = (ihq.rodadas ??= []);
+    const abertas = rodadas.filter((r) => RODADAS_ABERTAS.has(r.status));
+    if (abertas.length) {
+      throw new ServiceError(
+        422,
+        `Conclua a rodada ${abertas.map((r) => r.numeroRodada).join(', ')} do exame ${ihq.codigoInternoIhq} antes de iniciar outra rodada.`,
+      );
+    }
+    const agora = agoraIso();
+    const rodadaId = ++proximoIdRodadaMock;
+    const rodada: RodadaIhqResumo = {
+      id: rodadaId,
+      codigoInternoIhq: ihq.codigoInternoIhq,
+      numeroRodada: Math.max(0, ...rodadas.map((r) => r.numeroRodada)) + 1,
+      viaExecucao: 'EXTERNA',
+      laboratorioExternoId: input.laboratorioExternoId ?? null,
+      laboratorioExternoNome: null,
+      blocosSelecionados: blocos,
+      status: 'AGUARDANDO_RESULTADO',
+      responsavel: usuario,
+      iniciadaEm: agora,
+      enviadaEm: input.enviadaEm.trim(),
+      recebidaEm: null,
+      concluidaEm: null,
+      observacao: input.observacao?.trim() || null,
+      criadoEm: agora,
+      atualizadoEm: agora,
+      anticorpos: anticorposSelecionados.map((a): AnticorpoRodadaResumo => ({
+        id: ++proximoIdAnticorpoRodadaMock,
+        rodadaIhqId: rodadaId,
+        anticorpoId: a.id,
+        nome: a.nome,
+        sigla: a.sigla,
+        disponibilidadeVerificada: 'EXTERNO',
+        observacaoTecnica: null,
+        status: 'PENDENTE',
+      })),
+      documentos: [],
+    };
+    rodadas.push(rodada);
+    ihq.status = 'AGUARDANDO_EXTERNO';
+    sincronizarResumoAnticorpos(ihq);
+    registrarHistorico(
+      caso,
+      usuario,
+      'IHQ',
+      'IHQ_RODADA_EXTERNA_ENVIADA',
+      `Rodada ${rodada.numeroRodada} da IHQ ${ihq.codigoInternoIhq} enviada para laboratório externo`,
+    );
+    registrarAuditoria(usuario, 'IHQ_RODADA_EXTERNA_ENVIADA', `rodada_ihq:${rodada.id}`, null, {
+      rodada: copia(rodada),
+    });
+    return { rodada: copia(rodada), bancada: montarBancadaMock(caso, ihq) };
+  },
+
+  async registrarRetornoExterno(input, usuario): Promise<ResultadoRetornoExternoIhq> {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    exigirEditavelMock(caso, ihq);
+    const rodada = (ihq.rodadas ?? []).find((r) => r.id === input.rodadaId);
+    if (!rodada) throw new ServiceError(404, 'Rodada não encontrada.');
+    if (rodada.viaExecucao !== 'EXTERNA' || rodada.status !== 'AGUARDANDO_RESULTADO') {
+      throw new ServiceError(409, 'A rodada não aguarda retorno externo.');
+    }
+    if (!input.recebidaEm?.trim()) throw new ServiceError(422, 'Informe a data de recebimento.');
+    const recebidaMs = Date.parse(input.recebidaEm.trim());
+    if (Number.isNaN(recebidaMs)) {
+      throw new ServiceError(422, `Data/hora inválida em recebidaEm: '${input.recebidaEm.trim()}'.`);
+    }
+    if (recebidaMs > Date.now() + 60_000) {
+      throw new ServiceError(422, 'A data de recebimento não pode ser futura.');
+    }
+    if (rodada.enviadaEm) {
+      const enviadaMs = Date.parse(rodada.enviadaEm);
+      if (!Number.isNaN(enviadaMs) && recebidaMs < enviadaMs) {
+        throw new ServiceError(422, 'A data de recebimento não pode ser anterior à data de envio.');
+      }
+    }
+    if (!input.arquivo.name.toLowerCase().endsWith('.pdf')) {
+      throw new ServiceError(422, 'O arquivo do resultado externo deve ter extensão .pdf.');
+    }
+    const anterior = copia(rodada);
+    const agora = agoraIso();
+    const docId = ++proximoIdDocumentoMock;
+    const documento: DocumentoClinico = {
+      id: docId,
+      casoNumero: caso.numeroInterno,
+      solicitacaoComplementarId: null,
+      rodadaIhqId: rodada.id,
+      casoEtapaId: null,
+      tipoDocumento: 'RESULTADO_IHQ_EXTERNA',
+      nomeArquivo: input.arquivo.name,
+      mimeType: 'application/pdf',
+      tamanhoBytes: input.arquivo.size,
+      hashSha256: null,
+      enviadoPor: usuario,
+      enviadoEm: agora,
+      removidoEm: null,
+    };
+    blobsDocumentosMock.set(docId, input.arquivo);
+    rodada.documentos = [...(rodada.documentos ?? []), documento];
+    rodada.status = 'CONCLUIDA';
+    rodada.recebidaEm = input.recebidaEm.trim();
+    rodada.concluidaEm = agora;
+    rodada.atualizadoEm = agora;
+    if (input.observacao?.trim()) rodada.observacao = input.observacao.trim();
+    for (const a of rodada.anticorpos) {
+      if (a.status !== 'CANCELADO') a.status = 'EXECUTADO';
+    }
+    ihq.status = 'RESULTADO_RECEBIDO';
+    sincronizarResumoAnticorpos(ihq);
+    registrarHistorico(
+      caso,
+      usuario,
+      'IHQ',
+      'IHQ_RETORNO_EXTERNO_REGISTRADO',
+      `Retorno externo registrado para Rodada ${rodada.numeroRodada} da IHQ ${ihq.codigoInternoIhq}`,
+    );
+    registrarAuditoria(
+      usuario,
+      'IHQ_RETORNO_EXTERNO_REGISTRADO',
+      `rodada_ihq:${rodada.id}`,
+      { rodada: anterior },
+      { rodada: copia(rodada), documento: copia(documento) },
+    );
+    return { rodada: copia(rodada), documento: copia(documento), bancada: montarBancadaMock(caso, ihq) };
+  },
+
+  async baixarDocumento(documentoId: number): Promise<Blob> {
+    await latencia();
+    const existente = blobsDocumentosMock.get(documentoId);
+    if (existente) return existente;
+    return new Blob(['%PDF-1.4\n%%EOF\n'], { type: 'application/pdf' });
+  },
+
   async atualizarRodada(input, usuario): Promise<ResultadoRodadaIhq> {
     await latencia();
     const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
@@ -516,7 +649,7 @@ export const ihqServiceMock: IhqService = {
       for (const item of input.anticorpos) {
         if (remover.has(item.anticorpoId)) continue;
         const existente = rodada.anticorpos.find((a) => a.anticorpoId === item.anticorpoId);
-        const cat = CATALOGO_ANTICORPOS_MOCK.find((a) => a.id === item.anticorpoId && a.ativo);
+        const cat = anticorposAtivosMock().find((a) => a.id === item.anticorpoId && a.ativo);
         if (!existente && !cat) throw new ServiceError(422, 'Anticorpo inválido.');
         novos.push({
           id: existente?.id ?? ++proximoIdAnticorpoRodadaMock,
@@ -586,5 +719,52 @@ export const ihqServiceMock: IhqService = {
     registrarHistorico(caso, usuario, 'IHQ', 'IHQ_CONCLUIDA', `IHQ ${ihq.codigoInternoIhq} concluída tecnicamente`, ihq.observacaoTecnica ?? undefined);
     registrarAuditoria(usuario, 'IHQ_CONCLUIDA', `exame_ihq:${ihq.codigoInternoIhq}`, { status: statusAnterior }, { status: ihq.status });
     return { exame: copia(ihq), ocorrencia: copia(ocorrencia), bancada: montarBancadaMock(caso, ihq) };
+  },
+
+  async registrarNaoConformidade(input, usuario) {
+    await latencia();
+    const { caso, ihq } = localizarExameExato(input.codigoInternoIhq);
+    if (STATUS_EXAME_ENCERRADOS.has(ihq.status)) {
+      throw new ServiceError(409, `O exame ${ihq.codigoInternoIhq} já está encerrado.`);
+    }
+    if (input.motivo === 'OUTROS' && !input.justificativa?.trim()) {
+      throw new ServiceError(422, 'Informe a justificativa ao selecionar "Outros".');
+    }
+    const agora = agoraIso();
+    const just = input.justificativa?.trim() || null;
+    ihq.status = 'CANCELADA';
+    ihq.impedimento = {
+      motivo: input.motivo,
+      motivoRotulo: input.motivo,
+      justificativa: just,
+      registradoPor: usuario,
+      registradoEm: agora,
+    };
+    for (const rodada of ihq.rodadas ?? []) {
+      if (RODADAS_ABERTAS.has(rodada.status)) rodada.status = 'CANCELADA';
+    }
+    const ocorrencia = ocorrenciaAtivaIhq(caso, ihq.codigoInternoIhq) ?? null;
+    if (ocorrencia) {
+      Object.assign(ocorrencia, {
+        status: 'DISPENSADA',
+        concluidaEm: agora,
+        responsavelFim: usuario,
+        observacao: `IHQ_INTERROMPIDA: ${just ?? input.motivo}`,
+      });
+    }
+    registrarHistorico(
+      caso,
+      usuario,
+      'IHQ',
+      'NAO_CONFORMIDADE',
+      `IHQ ${ihq.codigoInternoIhq} rejeitada/interrompida na bancada`,
+      just ?? undefined,
+    );
+    return {
+      desfecho: 'REJEITAR_IHQ',
+      exame: copia(ihq),
+      ocorrencia: copia(ocorrencia),
+      bancada: montarBancadaMock(caso, ihq),
+    };
   },
 };

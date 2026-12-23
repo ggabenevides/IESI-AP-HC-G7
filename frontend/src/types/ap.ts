@@ -111,7 +111,24 @@ export type StatusExameIhq =
 export type CategoriaAuditoria = 'SEGURANCA' | 'NEGOCIO_CLINICO' | 'CONFIGURACAO';
 
 /** Formatos de impressão física disponíveis no navegador. */
-export type TipoImpressao = 'ETIQUETAS' | 'FICHA_TRABALHO';
+export type TipoImpressao = 'ETIQUETAS' | 'FICHA_TRABALHO' | 'ETIQUETAS_MATERIAIS';
+
+/** Item opaco (cassete ou lâmina) para etiqueta térmica — sem dados pessoais do paciente. */
+export interface ItemEtiquetaMaterial {
+  codigo: string;
+  tipoItem: 'BLOCO' | 'LAMINA';
+  rotulo: string;
+  coloracao?: string | null;
+}
+
+/** Dados leves para pré-visualização e impressão de etiquetas de cassetes e lâminas. */
+export interface DadosEtiquetasMateriais {
+  numeroInterno: string;
+  urgente?: boolean;
+  itens: ItemEtiquetaMaterial[];
+  nomesColoracoes?: Record<string, string>;
+  titulo?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Entidades
@@ -294,7 +311,17 @@ export interface ExameIhq {
   concluidaTecnicamenteEm?: string | null;
   observacao?: string;
   cancelamento?: Cancelamento;
+  impedimento?: ImpedimentoIhq;
   rodadas?: RodadaIhqResumo[];
+}
+
+export interface ImpedimentoIhq {
+  motivo: string;
+  motivoRotulo: string;
+  justificativa: string | null;
+  registradoPor: Responsavel;
+  registradoEm: string;
+  naoConformidadeId?: number;
 }
 
 /** Não conformidade (`nao_conformidade`). */
@@ -348,6 +375,8 @@ export interface CasoAp {
   casoOrigemNumero?: string | null;
   tipoDerivacao?: 'REVISAO' | null;
   casoOrigem?: CasoOrigemResumo | null;
+  /** Mapa completo `codigo -> nome` (H&E + colorações ativas e desativadas) para exibição no detalhe. */
+  nomesColoracoes?: Record<string, string>;
   examesDerivados?: ExameDerivadoResumo[];
   /** Cópia da solicitação AGHU que originou o caso. */
   solicitacao: SolicitacaoAghu;
@@ -375,6 +404,7 @@ export interface CasoAp {
   cancelamento?: Cancelamento;
   historico: HistoricoCaso[];
   plantaoAcionadoEm?: string;
+  patologistaDesignado?: Responsavel | null;
 }
 
 /** Dados específicos necessários para imprimir uma etiqueta de caso ou IHQ recebida. */
@@ -698,6 +728,8 @@ export interface BancadaMacroscopia {
   /** Versões do laudo; copiar e imprimir usam a vigente. */
   laudos: LaudoMacroscopicoVersao[];
   catalogoColoracoes: ColoracaoEspecial[];
+  /** Mapa completo `codigo -> nome` (ativas e desativadas) para exibir cassetes históricos. */
+  nomesColoracoes?: Record<string, string>;
   justificativasSemCassete: { codigo: JustificativaSemCassete; rotulo: string }[];
 }
 
@@ -763,7 +795,26 @@ export interface LaminaProcessamento {
   criadoEm: string;
 }
 
-/** Bancada do Processamento: caso, dados da macro, cassetes e lâminas. */
+export interface DadosBancadaProcessamento {
+  rota: RotaProcessamento | null;
+  observacao: string | null;
+  atualizadoPor: Responsavel | null;
+  atualizadoEm: string | null;
+}
+
+export interface SalvarBancadaProcessamentoInput {
+  numeroInterno: string;
+  rota: RotaProcessamento;
+  observacao?: string | null;
+}
+
+export interface ConcluirProcessamentoInput {
+  numeroInterno: string;
+  rota?: RotaProcessamento | null;
+  observacao?: string | null;
+}
+
+/** Bancada do Processamento: caso, dados da macro, rota/observações, cassetes e lâminas. */
 export interface BancadaProcessamento {
   caso: BancadaMacroscopia['caso'];
   amostras: AmostraMacroscopia[];
@@ -779,10 +830,14 @@ export interface BancadaProcessamento {
     responsavel: Responsavel;
     registradoEm: string | null;
   } | null;
+  /** Rota confirmada/ajustada e observações técnicas salvas no Processamento. */
+  processamento?: DadosBancadaProcessamento | null;
   cassetes: CasseteMacroscopia[];
   laminas: LaminaProcessamento[];
-  /** H&E e colorações especiais, em código. */
+  /** H&E e colorações especiais ativas, em código. */
   catalogoColoracoes: ColoracaoEspecial[];
+  /** Mapa completo `codigo -> nome` (H&E + ativas e desativadas) para exibir lâminas históricas. */
+  nomesColoracoes?: Record<string, string>;
 }
 
 /** Resposta das operações de lâmina: a lista atualizada (e quantas a sugestão criou). */
@@ -798,6 +853,33 @@ export interface NovaLaminaInput {
 }
 
 // --- Não conformidade e retornos na Macroscopia (change add-macroscopy-return-flow) ------
+
+export type DesfechoNaoConformidadeProcessamento = 'RETORNO_MACROSCOPIA' | 'REJEITAR_EXAME';
+
+export interface NaoConformidadeProcessamentoInput {
+  numeroInterno: string;
+  motivo: string;
+  justificativa?: string | null;
+  desfecho: DesfechoNaoConformidadeProcessamento;
+}
+
+export interface ResultadoNaoConformidadeProcessamento {
+  desfecho: DesfechoNaoConformidadeProcessamento;
+  caso: CasoAp;
+}
+
+export interface NaoConformidadeIhqInput {
+  codigoInternoIhq: string;
+  motivo: string;
+  justificativa?: string | null;
+}
+
+export interface ResultadoNaoConformidadeIhq {
+  desfecho: 'REJEITAR_IHQ';
+  exame: ExameIhq;
+  ocorrencia: CasoEtapa | null;
+  bancada: BancadaIhq;
+}
 
 /** A resposta sobre o AGHU decide o desfecho: devolver (não salvou) ou cancelar o exame (já salvou). */
 export interface NaoConformidadeMacroscopiaInput {
@@ -884,6 +966,7 @@ export interface ItemFilaMicroscopia {
   urgente: boolean;
   /** Data/hora de entrada na etapa atual (ISO). */
   etapaAtualDesde: string;
+  patologistaDesignado?: Responsavel | null;
 }
 
 // --- Imuno-histoquímica (change add-ihq-execution) ---------------------------------------
@@ -913,6 +996,22 @@ export interface AnticorpoRodadaResumo {
   status: 'SOLICITADO' | 'EXECUTADO' | 'PENDENTE' | 'CANCELADO';
 }
 
+export interface DocumentoClinico {
+  id: number;
+  casoNumero: string;
+  solicitacaoComplementarId: number | null;
+  rodadaIhqId: number | null;
+  casoEtapaId: number | null;
+  tipoDocumento: string;
+  nomeArquivo: string;
+  mimeType: string;
+  tamanhoBytes: number | null;
+  hashSha256: string | null;
+  enviadoPor: Responsavel;
+  enviadoEm: string;
+  removidoEm: string | null;
+}
+
 export interface RodadaIhqResumo {
   id: number;
   codigoInternoIhq: string;
@@ -931,6 +1030,7 @@ export interface RodadaIhqResumo {
   criadoEm: string;
   atualizadoEm: string;
   anticorpos: AnticorpoRodadaResumo[];
+  documentos?: DocumentoClinico[];
 }
 
 /** Linha da fila da IHQ: unidade de trabalho por exame (`IH-XXXX/26`). */
@@ -991,6 +1091,46 @@ export interface AnticorpoCatalogo {
   ativo: boolean;
 }
 
+/** Item administrativo completo de anticorpo (`/api/ap/ihq/catalogos/anticorpos`). */
+export interface AnticorpoCatalogoItem extends AnticorpoCatalogo {
+  criadoPor: Responsavel;
+  criadoEm: string;
+  atualizadoPor: Responsavel;
+  atualizadoEm: string;
+}
+
+export interface AnticorpoInput {
+  nome: string;
+  sigla?: string | null;
+  descricao?: string | null;
+  disponivelInternamentePadrao: boolean;
+}
+
+/** Item administrativo completo de coloração especial (`/api/ap/catalogos/coloracoes`). */
+export interface ColoracaoEspecialItem extends ColoracaoEspecial {
+  id: number;
+  ativo: boolean;
+  criadoPor: Responsavel;
+  criadoEm: string;
+  atualizadoPor: Responsavel;
+  atualizadoEm: string;
+}
+
+export interface ColoracaoEspecialInput {
+  codigo: string;
+  nome: string;
+}
+
+export interface AtualizarColoracaoEspecialInput {
+  codigo?: string;
+  nome: string;
+}
+
+export interface FiltrosCatalogo {
+  busca?: string;
+  incluirDesativados?: boolean;
+}
+
 /** Dados da tela da bancada da IHQ (`GET /api/ap/ihq/bancada?codigo=`). */
 export interface BancadaIhq {
   exame: ExameIhq;
@@ -1007,6 +1147,23 @@ export interface CriarRodadaIhqInput {
   blocosSelecionados: string[];
   anticorpoIds: number[];
   observacao?: string | null;
+}
+
+export interface CriarRodadaExternaIhqInput {
+  codigoInternoIhq: string;
+  blocosSelecionados: string[];
+  anticorpoIds: number[];
+  enviadaEm: string;
+  laboratorioExternoId?: number | null;
+  observacao?: string | null;
+}
+
+export interface RegistrarRetornoExternoIhqInput {
+  codigoInternoIhq: string;
+  rodadaId: number;
+  recebidaEm: string;
+  observacao?: string | null;
+  arquivo: File;
 }
 
 export interface AnticorpoRodadaEdicaoInput {
@@ -1040,6 +1197,10 @@ export interface ResultadoRodadaIhq {
   bancada: BancadaIhq;
 }
 
+export interface ResultadoRetornoExternoIhq extends ResultadoRodadaIhq {
+  documento: DocumentoClinico;
+}
+
 export interface ResultadoConclusaoIhq {
   exame: ExameIhq;
   ocorrencia: CasoEtapa | null;
@@ -1061,6 +1222,14 @@ export interface EtapaPainel {
   tempoMaximoMinutos: number | null;
 }
 
+/** Linha do indicador de exames ativos por patologista no Painel da Coordenação (sem PII). */
+export interface IndicadorPatologistaPainel {
+  login: string | null;
+  nome: string;
+  ativos: number;
+  urgentes: number;
+}
+
 /** Resumo do Painel da Coordenação (`GET /api/ap/painel/resumo`). */
 export interface ResumoPainel {
   geradoEm: string;
@@ -1074,6 +1243,7 @@ export interface ResumoPainel {
     devolvidos: number;
   };
   etapas: EtapaPainel[];
+  porPatologista?: IndicadorPatologistaPainel[];
 }
 
 /** Status de uma versão do parecer preliminar (D-001/D-003). `DEVOLVIDO` é do parecer, não do caso. */

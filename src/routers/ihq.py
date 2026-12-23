@@ -1,20 +1,23 @@
 """Endpoints FastAPI da fila e chegada da bancada de Imuno-histoquímica (`/api/ap/ihq`)."""
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth.auth import auth_handler
 from ..auth.authorization import Permissao, exigir_permissao
+from ..config import settings
 from ..controllers.ihq_controller import IhqController
 from ..dependencies import (
     get_caso_etapa_provider,
+    get_documento_provider,
     get_ihq_provider,
     get_reception_provider,
 )
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.documento_provider_interface import DocumentoProviderInterface
 from ..providers.interfaces.ihq_provider_interface import IhqProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from ..resources.database import get_app_db_session
@@ -22,8 +25,11 @@ from ..schemas.ihq import (
     AtualizarRodadaIhqInput,
     ConcluirExameIhqInput,
     ConcluirRodadaIhqInput,
+    CriarRodadaExternaIhqInput,
     CriarRodadaIhqInput,
+    NaoConformidadeIhqInput,
     RegistrarChegadaIhqInput,
+    RegistrarRetornoExternoIhqForm,
     SituacaoFilaIhq,
 )
 from .reception import _conflito_integridade, _ip_origem
@@ -44,10 +50,11 @@ class _Dependencias:
         ihq: IhqProviderInterface = Depends(get_ihq_provider),
         casos: ReceptionProviderInterface = Depends(get_reception_provider),
         etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
+        documentos: DocumentoProviderInterface = Depends(get_documento_provider),
         session: AsyncSession = Depends(get_app_db_session),
     ):
         self.session = session
-        self.controller = IhqController(ihq, casos, etapas, session)
+        self.controller = IhqController(ihq, casos, etapas, session, documentos=documentos)
 
 
 @router.get("/fila")
@@ -108,6 +115,49 @@ async def criar_rodada(
         await _conflito_integridade(deps.session, erro)
 
 
+@router.post("/rodadas/externa", status_code=201)
+async def criar_rodada_externa(
+    entrada: CriarRodadaExternaIhqInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Envia rodada de IHQ para laboratório externo (laboratório opcional, sem CRUD)."""
+    try:
+        return await deps.controller.criar_rodada_externa(
+            entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
+
+
+@router.post("/rodadas/retorno-externo")
+async def registrar_retorno_externo(
+    request: Request,
+    formulario: Annotated[
+        RegistrarRetornoExternoIhqForm, Form(media_type="multipart/form-data")
+    ],
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Registra retorno externo com anexo PDF validado e conclui a rodada externa."""
+    conteudo = await formulario.arquivo.read(settings.AP_MAX_PDF_BYTES + 1)
+    try:
+        return await deps.controller.registrar_retorno_externo(
+            codigo_interno_ihq=formulario.codigo_interno_ihq,
+            rodada_id=formulario.rodada_id,
+            recebida_em=formulario.recebida_em,
+            observacao=formulario.observacao,
+            nome_arquivo=formulario.arquivo.filename,
+            mime_type=formulario.arquivo.content_type,
+            conteudo=conteudo,
+            usuario=usuario,
+            ip=_ip_origem(request),
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
+
+
 @router.put("/rodadas")
 async def atualizar_rodada(
     entrada: AtualizarRodadaIhqInput,
@@ -151,6 +201,22 @@ async def concluir_exame(
     try:
         return await deps.controller.concluir_exame(
             entrada.model_dump(by_alias=True, exclude_unset=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(deps.session, erro)
+
+
+@router.post("/nao-conformidades")
+async def registrar_nao_conformidade(
+    entrada: NaoConformidadeIhqInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.IHQ_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Rejeita/interrompe apenas a IHQ na bancada sem alterar nem cancelar o caso HP de origem."""
+    try:
+        return await deps.controller.registrar_nao_conformidade(
+            entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
         )
     except IntegrityError as erro:
         await _conflito_integridade(deps.session, erro)

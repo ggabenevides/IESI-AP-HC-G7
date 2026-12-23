@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from fastapi import UploadFile
 from pydantic import Field
 
 from .reception import PayloadRecepcao
@@ -30,6 +31,17 @@ class CriarRodadaIhqInput(PayloadRecepcao):
     codigo_interno_ihq: str = Field(min_length=1, max_length=40)
     blocos_selecionados: list[str] = Field(default_factory=list)
     anticorpo_ids: list[int] = Field(default_factory=list)
+    observacao: str | None = Field(default=None, max_length=2000)
+
+
+class CriarRodadaExternaIhqInput(PayloadRecepcao):
+    """Envio de rodada terceirizada sob o mesmo código `IH-XXXX/AA` (laboratório opcional)."""
+
+    codigo_interno_ihq: str = Field(min_length=1, max_length=40)
+    blocos_selecionados: list[str] = Field(default_factory=list)
+    anticorpo_ids: list[int] = Field(default_factory=list)
+    enviada_em: str = Field(min_length=1, max_length=40)
+    laboratorio_externo_id: int | None = Field(default=None, ge=1)
     observacao: str | None = Field(default=None, max_length=2000)
 
 
@@ -65,3 +77,21 @@ class ConcluirExameIhqInput(PayloadRecepcao):
 
     codigo_interno_ihq: str = Field(min_length=1, max_length=40)
     observacao_tecnica: str | None = Field(default=None, max_length=4000)
+
+
+class NaoConformidadeIhqInput(PayloadRecepcao):
+    """Rejeição / não conformidade na bancada de IHQ (nunca altera o HP de origem)."""
+
+    codigo_interno_ihq: str = Field(min_length=1, max_length=40)
+    motivo: str = Field(min_length=1, max_length=60)
+    justificativa: str | None = Field(default=None, max_length=2000)
+
+
+class RegistrarRetornoExternoIhqForm(PayloadRecepcao):
+    """Formulário `multipart/form-data` do retorno externo da IHQ (aliases camelCase no OpenAPI)."""
+
+    codigo_interno_ihq: str = Field(alias="codigoInternoIhq")
+    rodada_id: int = Field(alias="rodadaId")
+    recebida_em: str = Field(alias="recebidaEm")
+    observacao: str | None = None
+    arquivo: UploadFile

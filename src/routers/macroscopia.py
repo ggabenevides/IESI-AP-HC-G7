@@ -9,8 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth.auth import auth_handler
 from ..auth.authorization import Permissao, exigir_permissao
 from ..controllers.macroscopia_controller import MacroscopiaController, SituacaoFila
-from ..dependencies import get_caso_etapa_provider, get_macroscopia_provider, get_reception_provider
+from ..dependencies import (
+    get_caso_etapa_provider,
+    get_catalogo_provider,
+    get_macroscopia_provider,
+    get_reception_provider,
+)
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.catalogo_provider_interface import CatalogoProviderInterface
 from ..providers.interfaces.macroscopia_provider_interface import MacroscopiaProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from ..resources.database import get_app_db_session
@@ -40,9 +46,10 @@ def _controller(
     etapas: CasoEtapaProviderInterface,
     session: AsyncSession,
     registros: MacroscopiaProviderInterface | None = None,
+    catalogo: CatalogoProviderInterface | None = None,
 ) -> MacroscopiaController:
     """Monta o controller sobre a mesma sessão dos providers e da auditoria."""
-    return MacroscopiaController(casos, etapas, session, registros)
+    return MacroscopiaController(casos, etapas, session, registros, catalogo)
 
 
 @router.get("/fila")
@@ -82,10 +89,11 @@ async def obter_registro(
     casos: ReceptionProviderInterface = Depends(get_reception_provider),
     etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
     registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+    catalogo: CatalogoProviderInterface = Depends(get_catalogo_provider),
     session: AsyncSession = Depends(get_app_db_session),
 ) -> dict[str, Any]:
     """Caso, amostras e registro da bancada (rascunho em andamento ou último concluído)."""
-    return await _controller(casos, etapas, session, registros).obter_registro(numero)
+    return await _controller(casos, etapas, session, registros, catalogo).obter_registro(numero)
 
 
 @router.put("/registro")
@@ -115,11 +123,12 @@ async def concluir(
     casos: ReceptionProviderInterface = Depends(get_reception_provider),
     etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
     registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+    catalogo: CatalogoProviderInterface = Depends(get_catalogo_provider),
     session: AsyncSession = Depends(get_app_db_session),
 ) -> dict[str, Any]:
     """Conclui a macroscopia, grava o laudo e encaminha o caso à próxima etapa do fluxo."""
     try:
-        return await _controller(casos, etapas, session, registros).concluir(
+        return await _controller(casos, etapas, session, registros, catalogo).concluir(
             entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
         )
     except IntegrityError as erro:
@@ -139,11 +148,12 @@ async def criar_cassete(
     casos: ReceptionProviderInterface = Depends(get_reception_provider),
     etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
     registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+    catalogo: CatalogoProviderInterface = Depends(get_catalogo_provider),
     session: AsyncSession = Depends(get_app_db_session),
 ) -> dict[str, Any]:
     """Cria um cassete sob a amostra; sem rótulo, recebe a próxima letra do caso."""
     try:
-        return await _controller(casos, etapas, session, registros).criar_cassete(
+        return await _controller(casos, etapas, session, registros, catalogo).criar_cassete(
             entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
         )
     except IntegrityError as erro:
@@ -158,10 +168,11 @@ async def alterar_cassete(
     casos: ReceptionProviderInterface = Depends(get_reception_provider),
     etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
     registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+    catalogo: CatalogoProviderInterface = Depends(get_catalogo_provider),
     session: AsyncSession = Depends(get_app_db_session),
 ) -> dict[str, Any]:
     """Altera rótulo, fragmentos, descrição e colorações enquanto a macroscopia está em andamento."""
-    return await _controller(casos, etapas, session, registros).alterar_cassete(
+    return await _controller(casos, etapas, session, registros, catalogo).alterar_cassete(
         entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
     )
 

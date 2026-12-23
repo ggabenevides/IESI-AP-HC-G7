@@ -45,6 +45,21 @@
           <ExclamationTriangleIcon class="h-4 w-4" aria-hidden="true" />
           Somente urgentes
         </button>
+        <button
+          v-if="authStore.hasPermission('casos:designar_patologista')"
+          type="button"
+          :aria-pressed="filtros.somentePendentesDesignacao"
+          :class="
+            filtros.somentePendentesDesignacao
+              ? 'border-paper-warning bg-paper-warning-soft text-paper-warning-strong'
+              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+          "
+          class="focus-ring inline-flex h-[38px] items-center gap-2 rounded-md border px-3 text-sm font-semibold transition active:scale-95"
+          @click="filtros.somentePendentesDesignacao = !filtros.somentePendentesDesignacao"
+        >
+          <UserIcon class="h-4 w-4" aria-hidden="true" />
+          Pendentes de designação
+        </button>
       </div>
 
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -75,6 +90,11 @@
           <template #cell-status="{ item }">
             <StatusCasoBadge :status="item.status" size="md" />
           </template>
+          <template #cell-patologista="{ item }">
+            <span v-if="item.patologista" class="text-sm font-medium text-gray-800">{{ item.patologista }}</span>
+            <Badge v-else-if="item.ativo" variant="warning" size="sm">Pendente de designação</Badge>
+            <span v-else class="text-gray-400">—</span>
+          </template>
         </DataTable>
       </div>
     </Card>
@@ -85,14 +105,14 @@
 import { computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
-import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
+import { ExclamationTriangleIcon, MagnifyingGlassIcon, UserIcon } from '@heroicons/vue/24/outline';
 import Badge from '../../components/Badge.vue';
 import Card from '../../components/Card.vue';
 import DataTable from '../../components/DataTable.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import FilterChips, { type FilterChip } from '../../components/FilterChips.vue';
 import StatusCasoBadge from '../../components/ap/StatusCasoBadge.vue';
-import { ORDEM_STATUS_CASO, STATUS_CASO, TIPOS_CASO_PRINCIPAL, TIPOS_EXAME } from '../../constants/ap';
+import { ORDEM_STATUS_CASO, STATUS_CASO, TIPOS_CASO_PRINCIPAL, TIPOS_EXAME, casoEstaAtivo } from '../../constants/ap';
 import { resumoMaterial } from '../../helpers/aghu';
 import { formatarDataHora } from '../../helpers/formato';
 import { rotaDoCaso } from '../../helpers/rotas';
@@ -122,6 +142,7 @@ const colunas = [
   { text: 'Paciente', value: 'paciente' },
   { text: 'Nº AGHU', value: 'aghu' },
   { text: 'Material', value: 'material' },
+  { text: 'Patologista', value: 'patologista' },
   { text: 'Status', value: 'status' },
   { text: 'Entrada', value: 'entrada' },
 ];
@@ -141,6 +162,7 @@ const resultado = computed(() => {
       if (f.tipo && c.tipoExame !== f.tipo) return false;
       if (limite !== null && new Date(c.dataEntradaSap).getTime() < limite) return false;
       if (f.somenteUrgentes && !c.urgente) return false;
+      if (f.somentePendentesDesignacao && (!casoEstaAtivo(c.status) || Boolean(c.patologistaDesignado))) return false;
       return true;
     })
     .sort((a, b) => Number(b.urgente) - Number(a.urgente) || b.dataEntradaSap.localeCompare(a.dataEntradaSap));
@@ -156,6 +178,8 @@ const linhas = computed(() =>
     prontuario: c.solicitacao.prontuario,
     aghu: c.solicitacao.codigoSolicitacao,
     material: resumoMaterial(c.solicitacao),
+    patologista: c.patologistaDesignado?.nome ?? null,
+    ativo: casoEstaAtivo(c.status),
     status: c.status,
     entrada: formatarDataHora(c.dataEntradaSap),
   })),
@@ -172,6 +196,7 @@ const chips = computed<FilterChip[]>(() => {
   if (f.tipo) lista.push({ key: 'tipo', label: `Tipo: ${f.tipo}` });
   if (f.periodoDias) lista.push({ key: 'periodoDias', label: `Período: últimos ${f.periodoDias} dias` });
   if (f.somenteUrgentes) lista.push({ key: 'somenteUrgentes', label: 'Somente urgentes' });
+  if (f.somentePendentesDesignacao) lista.push({ key: 'somentePendentesDesignacao', label: 'Pendentes de designação' });
   return lista;
 });
 

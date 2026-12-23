@@ -127,6 +127,19 @@ def normalizar_texto(valor: str) -> str:
     return "".join(char for char in sem_acentos if unicodedata.category(char) != "Mn").upper().strip()
 
 
+def _codigos_materiais_ativos(materiais: list[dict[str, Any]]) -> list[str]:
+    """Coleta recursivamente os códigos opacos dos itens de material ativos do caso."""
+    codigos: list[str] = []
+    for item in materiais:
+        if item.get("removidoEm"):
+            continue
+        codigo = item.get("codigo")
+        if codigo:
+            codigos.append(str(codigo))
+        codigos.extend(_codigos_materiais_ativos(item.get("filhos") or []))
+    return codigos
+
+
 def responsavel_autenticado(usuario: dict[str, Any]) -> dict[str, str]:
     """Deriva o responsável de claims assinadas do token; ignora entrada do cliente."""
     nome = usuario.get("displayName", "")
@@ -421,20 +434,39 @@ class ReceptionController:
         return await self.provider.buscar_caso(normalizar_codigo(numero))
 
     async def buscar_casos(self, termo: str, limite: int) -> dict[str, Any]:
-        """Busca por número, prontuário ou nome, priorizando número interno exato."""
+        """Busca por número, código de material (cassete/lâmina), solicitação AGHU, prontuário ou nome."""
         alvo = normalizar_texto(termo)
         if not alvo:
             return {"itens": [], "total": 0}
         casos = await self.provider.listar_casos()
+
+        def _campos_busca(caso: dict[str, Any]) -> list[str]:
+            solicitacao = caso.get("solicitacao") or {}
+            return [
+                str(caso["numeroInterno"]),
+                str(solicitacao.get("prontuario") or ""),
+                str(solicitacao.get("nomePaciente") or ""),
+                str(solicitacao.get("codigoSolicitacao") or ""),
+                *(str(ihq.get("solicitacaoAghuCodigo") or "") for ihq in (caso.get("ihqs") or [])),
+                *_codigos_materiais_ativos(caso.get("materiais") or []),
+            ]
+
+        def _correspondencia_exata(caso: dict[str, Any]) -> bool:
+            solicitacao = caso.get("solicitacao") or {}
+            candidatos_exatos = [
+                str(caso["numeroInterno"]),
+                str(solicitacao.get("codigoSolicitacao") or ""),
+                *_codigos_materiais_ativos(caso.get("materiais") or []),
+            ]
+            return any(normalizar_texto(valor) == alvo for valor in candidatos_exatos if valor)
+
         encontrados = [
-            caso for caso in casos
-            if any(alvo in normalizar_texto(str(campo)) for campo in (
-                caso["numeroInterno"], caso["solicitacao"].get("prontuario", ""),
-                caso["solicitacao"].get("nomePaciente", ""),
-            ))
+            caso
+            for caso in casos
+            if any(alvo in normalizar_texto(campo) for campo in _campos_busca(caso) if campo)
         ]
-        exatos = [caso for caso in encontrados if normalizar_texto(caso["numeroInterno"]) == alvo]
-        restantes = [caso for caso in encontrados if normalizar_texto(caso["numeroInterno"]) != alvo]
+        exatos = [caso for caso in encontrados if _correspondencia_exata(caso)]
+        restantes = [caso for caso in encontrados if not _correspondencia_exata(caso)]
         ordenados = exatos + sorted(restantes, key=lambda caso: caso["dataEntradaSap"], reverse=True)
         return {
             "total": len(ordenados),
@@ -945,6 +977,69 @@ class ReceptionController:
         await _auditar(
             self.session, usuario, ip, "PLANTAO_ACIONADO", f"caso_ap:{numero}",
             {"plantaoAcionadoEm": None}, {"plantaoAcionadoEm": agora},
+        )
+        return await self.provider.buscar_caso(numero) or caso
+
+    async def listar_patologistas_elegiveis(self) -> list[dict[str, str]]:
+        """Lista patologistas ativos elegíveis para designação pela Coordenação."""
+        return await self.provider.listar_patologistas_elegiveis()
+
+    async def designar_patologista(
+        self, numero: str, patologista_login: str, usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Atribui ou altera o patologista responsável de um caso ativo em qualquer etapa."""
+        numero = normalizar_codigo(numero)
+        caso = await self.provider.buscar_caso(numero)
+        if caso is None:
+            raise HTTPException(status_code=404, detail=f"Caso {numero} não encontrado.")
+        _exigir_caso_ativo(caso, numero, "designação de patologista")
+
+        patologista = await self.provider.buscar_patologista_elegivel(patologista_login)
+        if patologista is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Patologista informado não existe, está inativo ou não possui perfil PATOLOGISTA_PRECEPTOR.",
+            )
+
+        anterior = caso.get("patologistaDesignado")
+        if (
+            isinstance(anterior, dict)
+            and str(anterior.get("login") or "").strip().casefold()
+            == str(patologista["login"]).strip().casefold()
+        ):
+            return caso
+
+        novo = {"login": patologista["login"], "nome": patologista["nome"]}
+        agora = agora_iso()
+        responsavel = responsavel_autenticado(usuario)
+
+        caso["patologistaDesignado"] = novo
+        await self.provider.salvar_caso(caso)
+        titulo_evento = "Patologista alterado" if anterior else "Patologista designado"
+        descricao_evento = (
+            f"Designação alterada de {anterior['nome']} para {novo['nome']}."
+            if anterior and anterior.get("nome")
+            else f"Caso designado para {novo['nome']}."
+        )
+        await self.provider.adicionar_historico(
+            numero,
+            _evento_historico(
+                responsavel,
+                "PATOLOGISTA_DESIGNADO",
+                titulo_evento,
+                descricao_evento,
+                setor="Coordenação SAP",
+                ocorrido_em=agora,
+            ),
+        )
+        await _auditar(
+            self.session,
+            usuario,
+            ip,
+            "DESIGNAR_PATOLOGISTA",
+            f"caso_ap:{numero}",
+            {"patologistaDesignado": anterior},
+            {"patologistaDesignado": novo},
         )
         return await self.provider.buscar_caso(numero) or caso
 

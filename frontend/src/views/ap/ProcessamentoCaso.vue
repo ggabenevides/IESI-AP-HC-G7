@@ -8,7 +8,43 @@
     <Alert v-else-if="erroCarga" variant="danger" title="Não foi possível abrir o caso">{{ erroCarga }}</Alert>
 
     <template v-else-if="bancada">
-      <CabecalhoBancada :caso="bancada.caso" />
+      <CabecalhoBancada :caso="bancada.caso">
+        <template #acoes>
+          <Button v-if="bancada.ocorrencia && !concluido" variant="danger-outline" size="sm" @click="ncAberta = true">
+            Rejeitar exame
+          </Button>
+        </template>
+        <template #rodape>
+          <dl v-if="bancada.macroscopia" class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <dt class="form-label">Material</dt>
+              <dd>{{ bancada.macroscopia.tipoMaterial || 'Não informado' }}</dd>
+            </div>
+            <div>
+              <dt class="form-label">Rota sugerida</dt>
+              <dd class="font-bold">{{ rotaMacro }}</dd>
+            </div>
+            <div>
+              <dt class="form-label">Sobra em fixador</dt>
+              <dd>{{ bancada.macroscopia.sobraEmFixador === null ? 'Não informado' : (bancada.macroscopia.sobraEmFixador ? 'Sim' : 'Não') }}</dd>
+            </div>
+            <div>
+              <dt class="form-label">Macroscopia</dt>
+              <dd>{{ bancada.macroscopia.responsavel.nome }} · {{ formatarDataHora(bancada.macroscopia.registradoEm) }}</dd>
+            </div>
+          </dl>
+          <p v-else class="text-xs text-gray-500">Sem registro de macroscopia concluído para este caso.</p>
+        </template>
+      </CabecalhoBancada>
+
+      <NaoConformidadeBancada
+        :show="ncAberta"
+        etapa="PROCESSAMENTO"
+        :identificador="bancada.caso.numeroInterno"
+        :registrar="store.registrarNaoConformidade"
+        @close="ncAberta = false"
+        @registrada="aposNaoConformidade"
+      />
 
       <Alert v-if="bancada.ocorrencia?.status === 'PENDENTE'" variant="info" title="Caso aguardando chegada na bancada">
         <p>Assuma o caso para gerar as lâminas.</p>
@@ -17,42 +53,92 @@
 
       <Alert v-if="concluido && bancada.ultimaConclusao" variant="success" title="Processamento concluído">
         {{ bancada.ultimaConclusao.responsavelFim?.nome }} · {{ formatarDataHora(bancada.ultimaConclusao.concluidaEm) }}.
-        Caso encaminhado à {{ ETAPAS[bancada.caso.etapaAtual ?? 'MICROSCOPIA'] ?? 'Microscopia' }}.
+        Encaminhado à {{ ETAPAS[bancada.caso.etapaAtual ?? 'MICROSCOPIA'] ?? 'Microscopia' }}.
       </Alert>
 
-      <!-- Dados vindos da macroscopia, somente leitura -->
-      <Card>
-        <h3 class="text-lg font-bold text-gray-800">Da macroscopia</h3>
-        <dl v-if="bancada.macroscopia" class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <div><dt class="form-label">Rota de processamento</dt><dd class="font-bold">{{ rota }}</dd></div>
-          <div><dt class="form-label">Tipo de material</dt><dd>{{ bancada.macroscopia.tipoMaterial || 'Não informado' }}</dd></div>
-          <div><dt class="form-label">Sobra em fixador</dt><dd>{{ bancada.macroscopia.sobraEmFixador ? 'Sim' : 'Não' }}</dd></div>
+      <!-- Rota efetiva e observações técnicas -->
+      <Card v-if="bancada.editavel || concluido">
+        <div v-if="bancada.editavel" class="grid gap-4 md:grid-cols-[17rem_1fr] md:items-start">
+          <fieldset>
+            <legend class="form-label">Rota de processamento *</legend>
+            <div class="mt-1 flex flex-wrap gap-2">
+              <label
+                v-for="opcao in OPCOES_ROTA"
+                :key="opcao.valor"
+                class="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold"
+                :class="
+                  rotaSelecionada === opcao.valor
+                    ? 'border-paper-primary bg-paper-primary/10 text-paper-primary-strong'
+                    : 'border-gray-300 bg-gray-50 text-gray-700'
+                "
+              >
+                <input
+                  v-model="rotaSelecionada"
+                  type="radio"
+                  name="proc-rota"
+                  :value="opcao.valor"
+                  class="text-paper-primary focus:ring-paper-primary"
+                  :disabled="ocupado !== null"
+                />
+                {{ opcao.rotulo }}
+              </label>
+            </div>
+          </fieldset>
+
           <div>
-            <dt class="form-label">Macroscopia</dt>
-            <dd>{{ bancada.macroscopia.responsavel.nome }} · {{ formatarDataHora(bancada.macroscopia.registradoEm) }}</dd>
+            <label for="proc-observacao" class="form-label">Observações técnicas</label>
+            <textarea
+              id="proc-observacao"
+              v-model="observacaoTecnica"
+              rows="2"
+              maxlength="2000"
+              class="form-control"
+              placeholder="Ex.: tecido calcificado, descalcificação adicional, nova inclusão"
+              :disabled="ocupado !== null"
+            ></textarea>
+          </div>
+        </div>
+
+        <dl v-else class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[14rem_1fr]">
+          <div>
+            <dt class="form-label">Rota de processamento</dt>
+            <dd class="font-bold">{{ rotaEfetivaRotulo }}</dd>
+          </div>
+          <div>
+            <dt class="form-label">Observações técnicas</dt>
+            <dd class="whitespace-pre-line text-gray-800">
+              {{ bancada.processamento?.observacao || '—' }}
+            </dd>
           </div>
         </dl>
-        <p v-else class="mt-2 text-sm text-gray-500">Não há registro de macroscopia concluído para este caso.</p>
       </Card>
 
       <Card>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Totais na linha de base do título, à direita dele. -->
+        <div class="mb-2 flex flex-wrap items-center gap-3">
           <div class="flex flex-wrap items-baseline gap-x-3">
             <h3 class="text-lg font-bold text-gray-800">Lâminas por cassete *</h3>
             <span class="text-sm text-gray-500" aria-live="polite">{{ totais }}</span>
           </div>
-          <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary" class="-my-0.5 ml-auto"
-                  :loading="ocupado === 'sugeridas'" @click="gerarSugeridas">
-            Gerar lâminas sugeridas
-          </Button>
+          <div class="ml-auto flex flex-wrap items-center gap-2">
+            <Button
+              v-if="laminasImprimiveis.length > 0"
+              size="sm"
+              variant="secondary"
+              @click="abrirEtiquetasLaminas()"
+            >
+              <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir tudo
+            </Button>
+            <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary"
+                    :loading="ocupado === 'sugeridas'" @click="gerarSugeridas">
+              Gerar lâminas sugeridas
+            </Button>
+          </div>
         </div>
         <p class="text-sm text-gray-500">
-          Sugestão: uma H&amp;E por cassete e uma lâmina a mais para cada coloração especial anotada na macro.
+          Padrão: 1 H&amp;E por cassete + 1 lâmina por coloração especial.
         </p>
         <Alert v-if="!bancada.cassetes.length" variant="warning" class="mt-3">
-          O caso não tem cassetes registrados na Macroscopia, então não há lâminas a gerar e o processamento não pode ser concluído.
-          Confira o registro da macroscopia do caso.
+          Nenhum cassete registrado na Macroscopia para este caso.
         </Alert>
 
         <section v-for="cassete in bancada.cassetes" :key="cassete.codigo" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
@@ -62,7 +148,7 @@
             <span class="text-sm text-gray-600">{{ amostraDe(cassete.codigoAmostra) }}</span>
             <span v-if="textoFragmentos(cassete)" class="text-xs text-gray-500">{{ textoFragmentos(cassete) }}</span>
             <span v-if="cassete.coloracoesEspeciais.length" class="text-xs font-bold text-paper-primary-strong">
-              Macro pediu: {{ cassete.coloracoesEspeciais.map(nomeColoracao).join(', ') }}
+              Solicitado: {{ cassete.coloracoesEspeciais.map(nomeColoracao).join(', ') }}
             </span>
           </div>
 
@@ -72,6 +158,16 @@
               <RectangleStackIcon class="h-4 w-4 text-gray-500" aria-hidden="true" />
               <span class="font-bold tabular-nums">{{ lamina.rotulo }}</span>
               <span>{{ nomeColoracao(lamina.coloracao) }}</span>
+              <button
+                v-if="lamina.codigo"
+                type="button"
+                class="focus-ring rounded-full text-gray-500 hover:text-paper-primary-strong"
+                :aria-label="`Imprimir etiqueta da lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
+                title="Imprimir etiqueta da lâmina"
+                @click="abrirEtiquetasLaminas([lamina.codigo])"
+              >
+                <PrinterIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
               <button v-if="bancada.editavel" type="button" class="focus-ring rounded-full text-gray-500 hover:text-paper-danger-strong"
                       :aria-label="`Remover a lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
                       :disabled="ocupado !== null" @click="remover(lamina.codigo)">
@@ -103,6 +199,14 @@
       <Alert v-else-if="!concluido && bancada.ocorrencia?.status !== 'PENDENTE'" variant="warning">
         O caso não está disponível para registro no Processamento (situação: {{ STATUS_CASO[bancada.caso.status]?.rotulo ?? bancada.caso.status }}).
       </Alert>
+
+      <PrintPreview
+        :show="etiquetasAbertas"
+        tipo="ETIQUETAS_MATERIAIS"
+        :materiais-etiqueta="dadosEtiquetasLaminas"
+        :selecao-inicial="selecaoEtiquetas"
+        @close="etiquetasAbertas = false"
+      />
     </template>
   </div>
 </template>
@@ -110,19 +214,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
-import { ArrowLeftIcon, RectangleStackIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { ArrowLeftIcon, PrinterIcon, RectangleStackIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import Alert from '../../components/Alert.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
+import PrintPreview from '../../components/ap/PrintPreview.vue';
+import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
 import { ETAPAS, STATUS_CASO } from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
 import { rotuloAmostra, textoFragmentos } from '../../helpers/laudoMacroscopia';
-import { mensagemDeErro } from '../../services/ap';
+import { catalogoService, mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useProcessamentoStore } from '../../stores/processamento';
+import type { ColoracaoEspecial, DadosEtiquetasMateriais, ResultadoNaoConformidadeProcessamento, RotaProcessamento } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -134,18 +241,41 @@ const carregando = ref(false);
 const erroCarga = ref<string | null>(null);
 const erroAcao = ref<string | null>(null);
 const assumindo = ref(false);
+const ncAberta = ref(false);
+const etiquetasAbertas = ref(false);
+const selecaoEtiquetas = ref<string[] | null>(null);
 /** Operação em andamento: `sugeridas`, `conclusao` ou o código do cassete/lâmina. */
 const ocupado = ref<string | null>(null);
 /** Depois da 1ª tentativa de concluir, os cassetes sem lâmina ficam destacados. */
 const tentouConcluir = ref(false);
+const coloracoesAtivasApi = ref<ColoracaoEspecial[] | null>(null);
+const rotaSelecionada = ref<RotaProcessamento | null>(null);
+const observacaoTecnica = ref('');
 
 const bancada = computed(() => store.bancada);
 const concluido = computed(() => !bancada.value?.ocorrencia && !!bancada.value?.ultimaConclusao);
-const nomes = computed(() => Object.fromEntries((bancada.value?.catalogoColoracoes ?? []).map((item) => [item.codigo, item.nome])));
-const opcoesColoracao = computed(() => (bancada.value?.catalogoColoracoes ?? []).map((item) => ({ valor: item.codigo, rotulo: item.nome })));
-const ROTULOS_ROTA = { HISTOTECNICO: 'Histotécnico', MANUAL: 'Manual' } as const;
-const rota = computed(() => {
+const catalogoAtivo = computed<ColoracaoEspecial[]>(() =>
+  coloracoesAtivasApi.value
+    ? [{ codigo: 'HE', nome: 'H&E' }, ...coloracoesAtivasApi.value]
+    : (bancada.value?.catalogoColoracoes ?? []),
+);
+const nomes = computed<Record<string, string>>(() => ({
+  HE: 'H&E',
+  ...(bancada.value?.nomesColoracoes ?? {}),
+  ...Object.fromEntries(catalogoAtivo.value.map((item) => [item.codigo, item.nome])),
+}));
+const opcoesColoracao = computed(() => catalogoAtivo.value.map((item) => ({ valor: item.codigo, rotulo: item.nome })));
+const ROTULOS_ROTA: Record<RotaProcessamento, string> = { HISTOTECNICO: 'Histotécnico', MANUAL: 'Manual' };
+const OPCOES_ROTA: { valor: RotaProcessamento; rotulo: string }[] = [
+  { valor: 'HISTOTECNICO', rotulo: 'Histotécnico' },
+  { valor: 'MANUAL', rotulo: 'Manual' },
+];
+const rotaMacro = computed(() => {
   const valor = bancada.value?.macroscopia?.rotaProcessamento;
+  return valor ? ROTULOS_ROTA[valor] : 'Não informada';
+});
+const rotaEfetivaRotulo = computed(() => {
+  const valor = bancada.value?.processamento?.rota ?? bancada.value?.macroscopia?.rotaProcessamento;
   return valor ? ROTULOS_ROTA[valor] : 'Não informada';
 });
 const totais = computed(() => {
@@ -155,11 +285,47 @@ const totais = computed(() => {
 });
 
 const nomeColoracao = (codigo: string): string => nomes.value[codigo] ?? codigo;
+const laminasImprimiveis = computed(() => (bancada.value?.laminas ?? []).filter((item) => Boolean(item.codigo)));
+const dadosEtiquetasLaminas = computed<DadosEtiquetasMateriais | null>(() => {
+  if (!bancada.value) return null;
+  return {
+    numeroInterno: bancada.value.caso.numeroInterno,
+    urgente: bancada.value.caso.urgente,
+    titulo: 'Etiquetas de lâminas',
+    nomesColoracoes: nomes.value,
+    itens: laminasImprimiveis.value.map((l) => ({
+      codigo: l.codigo,
+      tipoItem: 'LAMINA',
+      rotulo: l.rotulo,
+      coloracao: l.coloracao,
+    })),
+  };
+});
+
+function abrirEtiquetasLaminas(codigos?: string[]): void {
+  if (!laminasImprimiveis.value.length) return;
+  selecaoEtiquetas.value = codigos && codigos.length ? codigos : null;
+  etiquetasAbertas.value = true;
+}
 const idDe = (codigo: string): string => codigo.replace(/[^A-Za-z0-9]/g, '-');
 const laminasDe = (codigoCassete: string) => (bancada.value?.laminas ?? []).filter((item) => item.codigoCassete === codigoCassete);
 function amostraDe(codigoAmostra: string): string {
   const amostra = bancada.value?.amostras.find((item) => item.codigoAmostra === codigoAmostra);
   return amostra ? rotuloAmostra(amostra) : '';
+}
+
+async function carregarColoracoesAtivas(): Promise<void> {
+  try {
+    coloracoesAtivasApi.value = await catalogoService.listarColoracoesAtivas();
+  } catch {
+    coloracoesAtivasApi.value = null;
+  }
+}
+
+function sincronizarFormulario(): void {
+  rotaSelecionada.value =
+    bancada.value?.processamento?.rota ?? bancada.value?.macroscopia?.rotaProcessamento ?? null;
+  observacaoTecnica.value = bancada.value?.processamento?.observacao ?? '';
 }
 
 async function recarregar(): Promise<void> {
@@ -168,7 +334,8 @@ async function recarregar(): Promise<void> {
   erroAcao.value = null;
   tentouConcluir.value = false;
   try {
-    await store.abrirBancada(props.numero);
+    await Promise.all([store.abrirBancada(props.numero), carregarColoracoesAtivas()]);
+    sincronizarFormulario();
   } catch (erro) {
     erroCarga.value = mensagemDeErro(erro);
   } finally {
@@ -225,16 +392,35 @@ async function concluir(): Promise<void> {
     erroAcao.value = semLamina.map((cassete) => `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`).join(' ');
     return;
   }
+  if (!rotaSelecionada.value) {
+    erroAcao.value = 'Informe a rota de processamento (Histotécnico ou Manual) antes de concluir.';
+    return;
+  }
   ocupado.value = 'conclusao';
   erroAcao.value = null;
   try {
-    await store.concluir(props.numero);
-    toast.success(`Processamento do caso ${props.numero} concluído. Encaminhado à Microscopia.`);
+    await store.concluir({
+      numeroInterno: props.numero,
+      rota: rotaSelecionada.value,
+      observacao: observacaoTecnica.value.trim() || null,
+    });
+    sincronizarFormulario();
+    toast.success(`Processamento de ${props.numero} concluído. Encaminhado à Microscopia.`);
   } catch (erro) {
     erroAcao.value = mensagemDeErro(erro);
   } finally {
     ocupado.value = null;
   }
+}
+
+async function aposNaoConformidade(resultado: ResultadoNaoConformidadeProcessamento): Promise<void> {
+  ncAberta.value = false;
+  toast.success(
+    resultado.desfecho === 'RETORNO_MACROSCOPIA'
+      ? `Caso ${props.numero} devolvido à Macroscopia.`
+      : `Exame ${props.numero} rejeitado no Processamento.`,
+  );
+  await recarregar();
 }
 
 watch(() => props.numero, recarregar, { immediate: true });

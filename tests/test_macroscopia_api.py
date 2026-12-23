@@ -407,11 +407,17 @@ def test_conclusao_indica_amostra_sem_descricao_e_mantem_caso_na_macroscopia(cli
 
 def test_conclusao_grava_laudo_encaminha_ao_processamento_e_audita(client):
     numero = clivado(client)
-    resposta = client.post(CONCLUSAO, headers=token(client, "residente"), json=formulario(numero))
+    resposta = client.post(
+        CONCLUSAO,
+        headers=token(client, "residente"),
+        json=formulario(numero, pesoGramas=12.0, medidas="2,0 x 1,0 x 0,5 cm"),
+    )
     assert resposta.status_code == 200, resposta.text
     corpo = resposta.json()
     laudo = corpo["registro"]["descricaoMacroscopica"]
-    assert laudo.startswith(f"{numero}\n\nAmostra 2")
+    assert laudo.startswith(
+        f"{numero}\n\nMaterial: Pele.\nPeso: 12 g · Medidas: 2,0 x 1,0 x 0,5 cm.\nSobra em fixador: Não.\n\nAmostra 2"
+    )
     assert "Fragmento elipsoide" in laudo and "Amostra 3" in laudo
     assert corpo["registro"]["situacao"] == "CONCLUIDO" and corpo["editavel"] is False
     assert corpo["caso"]["etapaAtual"] == "PROCESSAMENTO" and corpo["caso"]["status"] == "EM_PROCESSAMENTO"
@@ -422,11 +428,39 @@ def test_conclusao_grava_laudo_encaminha_ao_processamento_e_audita(client):
     assert len(eventos(caso, "MACROSCOPIA_CONCLUIDA")) == 1
     registro = next(item for item in caso["registros"] if item["etapa"] == "MACROSCOPIA")
     assert registro["texto"] == laudo and registro["responsavel"]["login"] == "residente"
-    assert any(campo["rotulo"].startswith("Amostra 3") for campo in registro["campos"])
+    rotulos_campos = [campo["rotulo"] for campo in registro["campos"]]
+    assert rotulos_campos == [
+        "Tipo de material",
+        "Peso",
+        "Medidas",
+        "Sobra em fixador",
+        "Rota de processamento",
+        "Clivagem",
+    ]
+    assert not any(rotulo.startswith("Amostra ") for rotulo in rotulos_campos)
     fila = client.get(FILA, headers=token(client, "macroscopia")).json()
     assert numero not in [item["numeroInterno"] for item in fila]
     auditoria = client.get("/api/ap/auditoria", headers=token(client, "admin")).json()
     assert any(item["acao"] == "MACROSCOPIA_CONCLUIDA" and item["recurso"] == f"caso_ap:{numero}" for item in auditoria)
+
+
+def test_registro_etapa_inclui_amostras_em_campos_apenas_como_fallback_sem_laudo():
+    from src.helpers.laudo_macroscopia_helper import registro_etapa
+
+    reg = {
+        "id": 99,
+        "tipoMaterial": "Pele",
+        "sobraEmFixador": True,
+        "rotaProcessamento": "HISTOTECNICO",
+        "descricoesAmostras": [
+            {"numeroAmostra": "1", "descricaoMaterial": "DORSO", "texto": "Fragmento pardo.", "cassetes": []}
+        ],
+        "descricaoMacroscopica": "",
+        "responsavel": {"login": "residente", "nome": "Residente"},
+        "registradoEm": "2026-12-22T10:00:00Z",
+    }
+    projetado = registro_etapa(reg, texto_laudo="")
+    assert any(c["rotulo"] == "Amostra 1 (DORSO)" for c in projetado["campos"])
 
 
 def test_texto_ajustado_pelo_responsavel_e_gravado_como_confirmado(client):

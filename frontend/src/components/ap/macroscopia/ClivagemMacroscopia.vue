@@ -1,19 +1,23 @@
 <template>
   <Card>
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="mb-2 flex flex-wrap items-center gap-3">
       <!-- Totais na linha de base do título, à direita dele (mesmo padrão da bancada do Processamento). -->
       <div class="flex flex-wrap items-baseline gap-x-3">
         <h3 class="text-lg font-bold text-gray-800">Clivagem em cassetes *</h3>
         <span class="text-sm text-gray-500" aria-live="polite">{{ cassetes.length ? totaisDaBancada : 'Nenhum cassete registrado' }}</span>
       </div>
-      <!-- -my-0.5: o botão (32 px) não aumenta a linha do título (28 px), e a orientação fica à mesma distância dos outros cartões. -->
-      <Button v-if="editavel" size="sm" variant="secondary" class="-my-0.5 ml-auto" :loading="ocupado === 'atalho'" @click="umPorAmostra">
-        Um cassete por amostra
-      </Button>
+      <div v-if="cassetesComCodigo.length > 0" class="ml-auto flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          @click="emit('imprimir-todos')"
+        >
+          <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir tudo
+        </Button>
+      </div>
     </div>
     <p class="text-sm text-gray-500">
-      As letras dos cassetes seguem a sequência do caso inteiro, entre todas as amostras. Para subdividir um cassete, renomeie-o
-      acrescentando um número à letra e registre os demais cassetes da subdivisão com a mesma letra.
+      A numeração segue a sequência do caso. Para subdividir, use letra + número (ex.: A1, A2).
     </p>
 
     <section v-for="(amostra, indice) in amostras" :key="amostra.codigoAmostra" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
@@ -33,11 +37,13 @@
           :key="cassete.codigo"
           :cassete="cassete"
           :catalogo="catalogo"
+          :nomes-coloracoes="nomesEfetivos"
           :editavel="editavel"
           :removendo="ocupado === cassete.codigo"
           :marcar-pendencias="marcarPendencias"
           :salvar="salvar"
           @remover="remover"
+          @imprimir="(c) => emit('imprimir', c)"
         />
       </ul>
       <div v-else class="mt-3 max-w-md">
@@ -60,7 +66,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useToast } from 'vue-toastification';
-import { PlusIcon } from '@heroicons/vue/24/outline';
+import { PlusIcon, PrinterIcon } from '@heroicons/vue/24/outline';
 import Button from '../../Button.vue';
 import Card from '../../Card.vue';
 import SelectBusca from '../../SelectBusca.vue';
@@ -76,6 +82,7 @@ const props = defineProps<{
   amostras: AmostraMacroscopia[];
   cassetes: CasseteMacroscopia[];
   catalogo: ColoracaoEspecial[];
+  nomesColoracoes?: Record<string, string>;
   justificativasDisponiveis: { codigo: JustificativaSemCassete; rotulo: string }[];
   /** Justificativas do formulário (vão no rascunho, com a descrição de cada amostra). */
   justificativas: Record<string, JustificativaSemCassete | null>;
@@ -83,12 +90,23 @@ const props = defineProps<{
   editavel: boolean;
   marcarPendencias: boolean;
 }>();
-const emit = defineEmits<{ (e: 'justificar', codigoAmostra: string, justificativa: JustificativaSemCassete | null): void }>();
+const emit = defineEmits<{
+  (e: 'justificar', codigoAmostra: string, justificativa: JustificativaSemCassete | null): void;
+  (e: 'imprimir', cassete: CasseteMacroscopia): void;
+  (e: 'imprimir-todos'): void;
+}>();
+
+const cassetesComCodigo = computed(() => props.cassetes.filter((c) => Boolean(c.codigo)));
 
 const store = useMacroscopiaStore();
 const toast = useToast();
 /** Ação em andamento: código da amostra, do cassete ou `atalho`. */
 const ocupado = ref<string | null>(null);
+
+const nomesEfetivos = computed(() => ({
+  ...(props.nomesColoracoes ?? {}),
+  ...Object.fromEntries(props.catalogo.map((item) => [item.codigo, item.nome])),
+}));
 
 /** Totais na bancada: `2 cassete(s) · 5 fragmento(s)`; com “Vários”, `5 fragmento(s) + vários` (nunca inventa número). */
 const totaisDaBancada = computed(() => {
@@ -122,13 +140,6 @@ function adicionar(amostra: AmostraMacroscopia): void {
   executar(amostra.codigoAmostra, () =>
     store.criarCassete({ numeroInterno: props.numeroInterno, codigoAmostra: amostra.codigoAmostra }),
   ).catch(() => undefined);
-}
-
-function umPorAmostra(): void {
-  executar('atalho', async () => {
-    const { criados } = await store.umCassetePorAmostra(props.numeroInterno);
-    if (!criados) toast.info('Todas as amostras já têm cassete.');
-  }).catch(() => undefined);
 }
 
 function remover(cassete: CasseteMacroscopia): void {

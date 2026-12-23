@@ -23,6 +23,8 @@ from .providers.implementations.processamento_sqlite_provider import Processamen
 from .providers.interfaces.processamento_provider_interface import ProcessamentoProviderInterface
 from .providers.implementations.ihq_sqlite_provider import IhqSqliteProvider
 from .providers.interfaces.ihq_provider_interface import IhqProviderInterface
+from .providers.implementations.catalogo_sqlite_provider import CatalogoSqliteProvider
+from .providers.interfaces.catalogo_provider_interface import CatalogoProviderInterface
 from .providers.implementations.documento_sqlite_provider import DocumentoSqliteProvider
 from .providers.interfaces.documento_provider_interface import DocumentoProviderInterface
 from .providers.implementations.painel_sqlite_provider import PainelSqliteProvider
@@ -71,6 +73,13 @@ def get_ihq_provider(
 ) -> IhqProviderInterface:
     """Monta provider de Imuno-histoquímica na mesma sessão local da aplicação."""
     return IhqSqliteProvider(session)
+
+
+def get_catalogo_provider(
+    session: AsyncSession = Depends(get_app_db_session),
+) -> CatalogoProviderInterface:
+    """Monta provider dos catálogos técnicos na mesma sessão local da aplicação."""
+    return CatalogoSqliteProvider(session)
 
 
 def get_documento_provider(

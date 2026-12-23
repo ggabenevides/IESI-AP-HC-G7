@@ -97,7 +97,11 @@ def test_fluxo_feliz_hp_urgente_da_recepcao_a_fila_da_microscopia(client):
     # RF014/RF016: a conclusão grava o laudo com o número interno no topo, pronto para copiar.
     concluida = macroscopia_completa(client, numero, descricoesAmostras=descricoes)
     laudo = concluida["registro"]["descricaoMacroscopica"]
-    assert laudo.startswith(f"{numero}\n\nAmostra 2") and "1,0 x 0,5 cm" in laudo and "{{" not in laudo
+    assert (
+        laudo.startswith(f"{numero}\n\nMaterial: Pele.\nSobra em fixador: Não.\n\nAmostra 2")
+        and "1,0 x 0,5 cm" in laudo
+        and "{{" not in laudo
+    )
     assert concluida["caso"]["status"] == "EM_PROCESSAMENTO"
 
     # RF010: sai da fila da macro e entra no topo da fila do Processamento.

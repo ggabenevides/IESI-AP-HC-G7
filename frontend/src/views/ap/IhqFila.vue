@@ -134,6 +134,9 @@
               No laboratório externo há {{ item.diasAguardandoExterno }}
               {{ item.diasAguardandoExterno === 1 ? 'dia' : 'dias' }}
             </span>
+            <span v-else-if="item.status === 'RESULTADO_RECEBIDO'" class="mt-1 block text-xs text-paper-success-strong">
+              PDF externo anexado — pronto para conclusão técnica
+            </span>
             <span v-else class="mt-1 block text-xs text-gray-500">Na fila há {{ tempoDecorrido(item.recebidaEm) }}</span>
             <span v-if="item.laboratorioExterno" class="block text-xs text-gray-500">
               {{ item.laboratorioExterno }}

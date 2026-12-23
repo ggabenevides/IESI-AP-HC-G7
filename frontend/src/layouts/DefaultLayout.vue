@@ -131,7 +131,7 @@
           <h1 class="text-2xl font-semibold text-paper-text truncate">{{ $route.name }}</h1>
         </div>
         <div class="flex items-center gap-4 ml-auto">
-          <BuscaCasoField v-if="authStore.isAuthenticated" />
+          <BuscaCasoField v-if="authStore.isAuthenticated && authStore.hasPermission('casos:consultar')" />
           <router-link v-if="!authStore.isAuthenticated" to="/login">
             <Button variant="primary">
               <template #icon>
@@ -166,6 +166,7 @@ import {
   RectangleStackIcon,
   SwatchIcon,
   DocumentDuplicateIcon,
+  TagIcon,
   Cog6ToothIcon,
   PresentationChartBarIcon,
   CheckBadgeIcon,
@@ -219,6 +220,7 @@ const itens = computed<ItemMenu[]>(() => [
   { chave: 'aprovacao', rotulo: 'Fila de aprovação', para: '/aprovacao', icone: CheckBadgeIcon, requerLogin: true, permissao: 'microscopia:revisar_parecer' },
   { chave: 'consulta', rotulo: 'Consulta de casos', para: '/casos', icone: MagnifyingGlassIcon, requerLogin: true, permissao: 'casos:consultar' },
   { chave: 'mascaras', rotulo: 'Máscaras de texto', para: '/configuracoes/mascaras', icone: DocumentDuplicateIcon, requerLogin: true, permissao: 'mascaras:gerenciar' },
+  { chave: 'catalogos', rotulo: 'Catálogos técnicos', para: '/configuracoes/catalogos', icone: TagIcon, requerLogin: true, permissao: 'ihq:gerenciar_catalogos' },
   { chave: 'painel', rotulo: 'Painel da Coordenação', para: '/painel', icone: PresentationChartBarIcon, requerLogin: true, permissao: 'painel:consultar', secao: 'gestao' },
   { chave: 'configuracoes', rotulo: 'Configurações', para: '/configuracoes', icone: Cog6ToothIcon, requerLogin: true, permissao: 'seguranca:gerenciar', somenteAdminInstitucional: true },
 ]);

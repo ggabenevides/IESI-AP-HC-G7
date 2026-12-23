@@ -44,6 +44,7 @@ def _item_da_fila(caso: dict[str, Any]) -> dict[str, Any]:
         "material": _resumir_material(solicitacao),
         "urgente": bool(caso.get("urgente")),
         "etapaAtualDesde": caso.get("etapaAtualDesde") or caso.get("dataEntradaSap"),
+        "patologistaDesignado": caso.get("patologistaDesignado"),
     }
 
 

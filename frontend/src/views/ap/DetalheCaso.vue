@@ -51,8 +51,16 @@
             </span>
           </div>
 
-          <!-- Ações: Não conformidade, Cancelar caso, Imprimir -->
+          <!-- Ações: Não conformidade, Cancelar caso, Designar patologista, Imprimir -->
           <div class="flex flex-wrap gap-2">
+            <Button
+              v-if="ativo && authStore.hasPermission('casos:designar_patologista')"
+              variant="secondary"
+              @click="abrirModalPatologista"
+            >
+              <UserIcon class="h-5 w-5 mr-2" aria-hidden="true" />
+              {{ caso.patologistaDesignado ? 'Alterar patologista' : 'Designar patologista' }}
+            </Button>
             <Button v-if="ativo && authStore.hasPermission('recepcao:registrar_nao_conformidade')" variant="danger" @click="ncAberta = true">
               <ExclamationTriangleIcon class="h-5 w-5 mr-2" aria-hidden="true" /> Não conformidade
             </Button>
@@ -76,6 +84,12 @@
           <span>{{ caso.solicitacao.nomePaciente }} · Pront. {{ caso.solicitacao.prontuario || NAO_INFORMADO }}</span>
           <span>Material: {{ resumoMaterial(caso.solicitacao) }}</span>
           <span>Entrada: {{ formatarDataHora(caso.dataEntradaSap) }}</span>
+          <span class="inline-flex items-center gap-1.5">
+            <strong>Patologista:</strong>
+            <template v-if="caso.patologistaDesignado">{{ caso.patologistaDesignado.nome }}</template>
+            <Badge v-else-if="ativo" variant="warning" size="sm">Pendente de designação</Badge>
+            <template v-else>—</template>
+          </span>
         </p>
 
         <Alert v-if="caso.casoOrigem" variant="info" title="Caso de origem">
@@ -304,7 +318,13 @@
                           </Badge>
                         </div>
                         <span class="text-xs text-gray-500">
-                          <template v-if="rodada.iniciadaEm">Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}</template>
+                          <template v-if="rodada.viaExecucao === 'EXTERNA' && rodada.enviadaEm">
+                            Enviada {{ formatarDataHora(rodada.enviadaEm) }}
+                          </template>
+                          <template v-else-if="rodada.iniciadaEm">
+                            Iniciada {{ formatarDataHora(rodada.iniciadaEm) }}
+                          </template>
+                          <template v-if="rodada.recebidaEm"> · Recebida {{ formatarDataHora(rodada.recebidaEm) }}</template>
                           <template v-if="rodada.concluidaEm"> · Concluída {{ formatarDataHora(rodada.concluidaEm) }}</template>
                         </span>
                       </div>
@@ -322,9 +342,44 @@
                             .join(', ') || 'Nenhum'
                         }}
                       </p>
+                      <div
+                        v-if="(rodada.documentos?.length ?? 0) > 0"
+                        class="mt-2 space-y-1.5 border-t border-gray-200 pt-2"
+                      >
+                        <p class="text-[11px] font-bold uppercase text-gray-500">Resultado externo (PDF)</p>
+                        <div
+                          v-for="doc in rodada.documentos"
+                          :key="doc.id"
+                          class="flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <span class="truncate text-gray-700">
+                            <strong>{{ doc.nomeArquivo }}</strong>
+                            <template v-if="doc.tamanhoBytes"> ({{ formatarTamanhoArquivo(doc.tamanhoBytes) }})</template>
+                            · {{ formatarDataHora(doc.enviadoEm) }}
+                          </span>
+                          <Button
+                            v-if="authStore.hasPermission('documentos:consultar')"
+                            size="sm"
+                            variant="secondary"
+                            :loading="baixandoDocumentoId === doc.id"
+                            :disabled="baixandoDocumentoId !== null"
+                            @click="abrirDocumentoIhq(doc)"
+                          >
+                            Abrir PDF
+                          </Button>
+                        </div>
+                      </div>
                     </li>
                   </ol>
                 </section>
+                <div v-if="ihq.impedimento" class="mt-3 rounded-md border border-paper-warning/40 bg-paper-warning-soft/50 p-3">
+                  <p class="text-xs font-bold uppercase text-paper-warning-strong">IHQ rejeitada / impedimento na bancada</p>
+                  <p class="mt-1 text-sm font-semibold text-gray-900">{{ ihq.impedimento.motivoRotulo }}</p>
+                  <p v-if="ihq.impedimento.justificativa" class="mt-1 text-sm text-gray-800">{{ ihq.impedimento.justificativa }}</p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ ihq.impedimento.registradoPor.nome }} · {{ formatarDataHora(ihq.impedimento.registradoEm) }}
+                  </p>
+                </div>
                 <div v-if="ihq.status === 'CANCELADA' && ihq.cancelamento" class="mt-3 rounded-md border border-gray-300 bg-gray-50 p-3">
                   <p class="text-xs font-bold uppercase text-gray-600">Cancelamento da IHQ</p>
                   <p class="mt-1 text-sm text-gray-800">{{ ihq.cancelamento.motivo }}</p>
@@ -351,8 +406,24 @@
           </template>
 
           <template #materiais>
-            <p class="mb-3 text-sm font-semibold text-gray-700">{{ totaisMateriais }}</p>
-            <ArvoreMateriais :itens="caso.materiais" :destaque="itemDestacado" />
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p class="text-sm font-semibold text-gray-700">{{ totaisMateriais }}</p>
+              <Button
+                v-if="materiaisImprimiveis.length > 0"
+                size="sm"
+                variant="secondary"
+                @click="abrirEtiquetasMateriais()"
+              >
+                <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir etiquetas (blocos e lâminas)
+              </Button>
+            </div>
+            <ArvoreMateriais
+              :itens="caso.materiais"
+              :destaque="itemDestacado"
+              :nomes-coloracoes="caso.nomesColoracoes"
+              permitir-impressao
+              @imprimir="(item) => abrirEtiquetasMateriais([item.codigo])"
+            />
           </template>
 
           <template #ncs>
@@ -457,9 +528,48 @@
         :show="previaImpressaoAberta"
         :caso="caso"
         :tipo="tipoImpressao"
+        :materiais-etiqueta="dadosEtiquetasMateriais"
+        :selecao-inicial="selecaoEtiquetasMateriais"
         :incluir-laudo="authStore.hasPermission('ficha:imprimir_laudo')"
         @close="previaImpressaoAberta = false"
       />
+      <Modal :show="modalPatologistaAberto" size="md" :close-on-backdrop="false" @close="fecharModalPatologista">
+        <template #header>
+          {{ caso.patologistaDesignado ? 'Alterar patologista responsável' : 'Designar patologista responsável' }}
+        </template>
+        <form id="form-designar-patologista" class="space-y-3" novalidate @submit.prevent="confirmarDesignacaoPatologista">
+          <p class="text-sm text-gray-600">
+            Selecione o patologista preceptor responsável pelo caso <strong class="whitespace-nowrap">{{ caso.numeroInterno }}</strong>.
+            A alteração pode ser feita em qualquer etapa ativa e fica registrada no histórico e na auditoria.
+          </p>
+          <p v-if="caso.patologistaDesignado" class="text-xs text-gray-500">
+            Patologista atual: <strong>{{ caso.patologistaDesignado.nome }}</strong>
+          </p>
+          <div>
+            <label for="detalhe-patologista-select" class="form-label">Patologista preceptor *</label>
+            <SelectBusca
+              id="detalhe-patologista-select"
+              v-model="patologistaSelecionado"
+              :opcoes="opcoesPatologistas"
+              rotulo="Patologista preceptor"
+              placeholder="Selecione um patologista"
+              :disabled="carregandoPatologistas || salvandoPatologista"
+            />
+            <p v-if="erroPatologista" class="mt-1 text-sm text-paper-danger-strong">{{ erroPatologista }}</p>
+          </div>
+        </form>
+        <template #footer>
+          <Button variant="secondary" :disabled="salvandoPatologista" @click="fecharModalPatologista">Cancelar</Button>
+          <Button
+            type="submit"
+            form="form-designar-patologista"
+            :loading="salvandoPatologista"
+            :disabled="carregandoPatologistas || !patologistaSelecionado"
+          >
+            Salvar designação
+          </Button>
+        </template>
+      </Modal>
     </template>
   </div>
 </template>
@@ -475,6 +585,8 @@ import {
   DocumentMagnifyingGlassIcon,
   ExclamationTriangleIcon,
   LockClosedIcon,
+  PrinterIcon,
+  UserIcon,
   XCircleIcon,
 } from '@heroicons/vue/24/outline';
 import Badge from '../../components/Badge.vue';
@@ -482,6 +594,7 @@ import Alert from '../../components/Alert.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import Modal from '../../components/Modal.vue';
+import SelectBusca from '../../components/SelectBusca.vue';
 import Tabs, { type TabItem } from '../../components/Tabs.vue';
 import DadosSolicitacao from '../../components/ap/DadosSolicitacao.vue';
 import NaoConformidadeModal from '../../components/ap/NaoConformidadeModal.vue';
@@ -513,12 +626,12 @@ import {
   rotuloNaoConformidade,
 } from '../../constants/ap';
 import { resumoMaterial, rotuloQuantidadeAmostras } from '../../helpers/aghu';
-import { formatarDataHora, horasDesde, tempoDecorrido } from '../../helpers/formato';
+import { abrirBlobPdf, formatarDataHora, formatarTamanhoArquivo, horasDesde, tempoDecorrido } from '../../helpers/formato';
 import { rotaDoCaso } from '../../helpers/rotas';
-import { macroscopiaService, mensagemDeErro } from '../../services/ap';
+import { ihqService, macroscopiaService, mensagemDeErro } from '../../services/ap';
 import { useCasosStore } from '../../stores/casos';
 import { useAuthStore } from '../../stores/auth';
-import type { CorrecaoLaudoInput, EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
+import type { CorrecaoLaudoInput, DadosEtiquetasMateriais, DocumentoClinico, EtapaCodigo, ExameDerivadoResumo, ExameIhq, ItemMaterial, StatusCaso, StatusExameIhq, TipoImpressao, TipoItemMaterial } from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -540,8 +653,58 @@ const passoCancelamentoIhq = ref<1 | 2>(1);
 const motivoCancelamentoIhq = ref('');
 const erroCancelamentoIhq = ref('');
 const salvandoCancelamentoIhq = ref(false);
+const baixandoDocumentoId = ref<number | null>(null);
 const previaImpressaoAberta = ref(false);
 const tipoImpressao = ref<TipoImpressao>('ETIQUETAS');
+const selecaoEtiquetasMateriais = ref<string[] | null>(null);
+const modalPatologistaAberto = ref(false);
+const patologistaSelecionado = ref<string>('');
+const carregandoPatologistas = ref(false);
+const salvandoPatologista = ref(false);
+const erroPatologista = ref('');
+
+const opcoesPatologistas = computed(() =>
+  casosStore.patologistasElegiveis.map((p) => ({ valor: p.login, rotulo: `${p.nome} (${p.login})` })),
+);
+
+const abrirModalPatologista = async () => {
+  erroPatologista.value = '';
+  patologistaSelecionado.value = caso.value?.patologistaDesignado?.login ?? '';
+  modalPatologistaAberto.value = true;
+  carregandoPatologistas.value = true;
+  try {
+    await casosStore.listarPatologistasElegiveis();
+  } catch (e) {
+    erroPatologista.value = mensagemDeErro(e, 'Não foi possível carregar os patologistas elegíveis.');
+  } finally {
+    carregandoPatologistas.value = false;
+  }
+};
+
+const fecharModalPatologista = () => {
+  if (salvandoPatologista.value) return;
+  modalPatologistaAberto.value = false;
+  erroPatologista.value = '';
+};
+
+const confirmarDesignacaoPatologista = async () => {
+  if (!caso.value) return;
+  if (!patologistaSelecionado.value) {
+    erroPatologista.value = 'Selecione um patologista preceptor.';
+    return;
+  }
+  salvandoPatologista.value = true;
+  erroPatologista.value = '';
+  try {
+    const atualizado = await casosStore.designarPatologista(caso.value.numeroInterno, patologistaSelecionado.value);
+    toast.success(`Patologista designado: ${atualizado.patologistaDesignado?.nome ?? patologistaSelecionado.value}.`);
+    modalPatologistaAberto.value = false;
+  } catch (e) {
+    erroPatologista.value = mensagemDeErro(e, 'Não foi possível designar o patologista.');
+  } finally {
+    salvandoPatologista.value = false;
+  }
+};
 
 const STATUS_IHQ_BLOQUEADOS_CANCELAMENTO: StatusExameIhq[] = ['CANCELADA', 'RESULTADO_REGISTRADO', 'RETORNADA_MICROSCOPIA'];
 
@@ -594,8 +757,59 @@ const rotuloStatusDerivado = (derivado: ExameDerivadoResumo): string => {
 };
 
 const abrirPreviaImpressao = (tipo: TipoImpressao) => {
+  selecaoEtiquetasMateriais.value = null;
   tipoImpressao.value = tipo;
   previaImpressaoAberta.value = true;
+};
+
+/** Coleta recursivamente todos os blocos (cassetes) e lâminas da árvore `caso.materiais`. */
+const coletarBlocosELaminas = (itens: ItemMaterial[], acc: ItemMaterial[] = []): ItemMaterial[] => {
+  for (const item of itens) {
+    if (item.tipoItem === 'BLOCO' || item.tipoItem === 'LAMINA') {
+      acc.push(item);
+    }
+    if (item.filhos.length) {
+      coletarBlocosELaminas(item.filhos, acc);
+    }
+  }
+  return acc;
+};
+
+const materiaisImprimiveis = computed(() => coletarBlocosELaminas(caso.value?.materiais ?? []));
+
+const dadosEtiquetasMateriais = computed<DadosEtiquetasMateriais | null>(() => {
+  if (!caso.value) return null;
+  return {
+    numeroInterno: caso.value.numeroInterno,
+    urgente: caso.value.urgente,
+    titulo: 'Etiquetas de blocos e lâminas',
+    nomesColoracoes: caso.value.nomesColoracoes,
+    itens: materiaisImprimiveis.value.map((item) => ({
+      codigo: item.codigo,
+      tipoItem: item.tipoItem === 'BLOCO' ? 'BLOCO' : 'LAMINA',
+      rotulo: item.rotulo,
+      coloracao: item.coloracao ?? null,
+    })),
+  };
+});
+
+const abrirEtiquetasMateriais = (codigos?: string[]) => {
+  if (!materiaisImprimiveis.value.length) return;
+  selecaoEtiquetasMateriais.value = codigos && codigos.length ? codigos : null;
+  tipoImpressao.value = 'ETIQUETAS_MATERIAIS';
+  previaImpressaoAberta.value = true;
+};
+
+const abrirDocumentoIhq = async (doc: DocumentoClinico) => {
+  baixandoDocumentoId.value = doc.id;
+  try {
+    const blob = await ihqService.baixarDocumento(doc.id);
+    abrirBlobPdf(blob, doc.nomeArquivo);
+  } catch (e) {
+    toast.error(mensagemDeErro(e, 'Não foi possível abrir o arquivo PDF.'));
+  } finally {
+    baixandoDocumentoId.value = null;
+  }
 };
 
 const ativo = computed(() => !!caso.value && casoEstaAtivo(caso.value.status));
@@ -659,6 +873,10 @@ const camposResumo = computed(() => {
     { rotulo: 'Procedimento', valor: c.procedimento || NAO_INFORMADO },
     { rotulo: 'Quantidade de amostras', valor: String(c.quantidade) },
     { rotulo: 'Responsável pela entrada', valor: c.responsavelEntrada.nome },
+    {
+      rotulo: 'Patologista designado',
+      valor: c.patologistaDesignado?.nome ?? (casoEstaAtivo(c.status) ? 'Pendente de designação' : '—'),
+    },
     { rotulo: 'Solicitação AGHU', valor: c.solicitacao.codigoSolicitacao },
   ];
 });

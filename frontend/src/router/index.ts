@@ -20,6 +20,7 @@ import MacroscopiaFila from '../views/ap/MacroscopiaFila.vue';
 import MacroscopiaCaso from '../views/ap/MacroscopiaCaso.vue';
 // Processamento técnico (change add-technical-processing)
 import MascarasTexto from '../views/ap/MascarasTexto.vue';
+import CatalogosTecnicos from '../views/ap/CatalogosTecnicos.vue';
 import ProcessamentoFila from '../views/ap/ProcessamentoFila.vue';
 import ProcessamentoCaso from '../views/ap/ProcessamentoCaso.vue';
 import IhqFila from '../views/ap/IhqFila.vue';
@@ -157,6 +158,12 @@ const routes = [
     name: 'Máscaras de texto',
     component: MascarasTexto,
     meta: { requiresAuth: true, requiresPermission: 'mascaras:gerenciar', menu: 'mascaras' },
+  },
+  {
+    path: '/configuracoes/catalogos',
+    name: 'Catálogos técnicos',
+    component: CatalogosTecnicos,
+    meta: { requiresAuth: true, requiresPermission: 'ihq:gerenciar_catalogos', menu: 'catalogos' },
   },
   {
     path: '/processamento',

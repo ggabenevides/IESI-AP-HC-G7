@@ -128,10 +128,13 @@ class EtapaSetorController:
         leitura = normalizar_codigo(codigo)
         if not leitura:
             raise HTTPException(status_code=422, detail="Informe o código lido ou o número interno.")
+        if caso := await self.casos.buscar_caso(leitura):
+            return caso
+        if caso_por_item := await self.casos.buscar_caso_por_item_material(leitura):
+            return caso_por_item
         sufixo = _SUFIXO_ITEM_MATERIAL.match(leitura)
-        for numero in (leitura, sufixo.group("caso") if sufixo else None):
-            if numero and (caso := await self.casos.buscar_caso(numero)):
-                return caso
+        if sufixo and (caso := await self.casos.buscar_caso(sufixo.group("caso"))):
+            return caso
 
         codigo_solicitacao, _ = extrair_codigo_e_amostra(leitura)
         exames = await self.casos.listar_exames_da_solicitacao(codigo_solicitacao)

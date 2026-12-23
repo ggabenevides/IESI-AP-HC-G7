@@ -1,7 +1,13 @@
 """Máquina de estados, regras de precedência e validações puras de Imuno-histoquímica."""
 
 from collections.abc import Collection, Mapping, Sequence
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
+
+
+PDF_MAGIC_HEADER = b"%PDF-"
+PDF_MIME_TYPE = "application/pdf"
 
 
 STATUS_EXAME_IHQ = (
@@ -55,6 +61,15 @@ STATUS_ANTICORPO_RODADA = (
 STATUS_ANTICORPO_PENDENTES_CONCLUSAO = ("SOLICITADO", "PENDENTE")
 
 TIPOS_BLOCO_IHQ = ("BLOCO", "CELL_BLOCK")
+
+# Lista provisória de motivos de não conformidade/rejeição na bancada de IHQ (IHQ-0007; HC 21/12).
+MOTIVOS_NC_IHQ: dict[str, str] = {
+    "MATERIAL_INSUFICIENTE": "Material insuficiente / bloco esgotado",
+    "BLOCO_NAO_LOCALIZADO": "Bloco não localizado ou divergente",
+    "FALHA_CONTROLE_TECNICO": "Falha de controle técnico",
+    "REACAO_INCONCLUSIVA": "Reação inconclusiva",
+    "OUTROS": "Outros",
+}
 
 
 def _via_rodada(rodada: Mapping[str, Any]) -> str:
@@ -151,3 +166,99 @@ def resumo_anticorpos_rodadas(rodadas: Sequence[Mapping[str, Any]]) -> list[str]
                 vistos.add(nome)
                 nomes.append(nome)
     return nomes
+
+
+def normalizar_data_hora_iso(valor: str | None, campo: str) -> str:
+    """Valida data (`YYYY-MM-DD`) ou data/hora ISO-8601 e devolve string normalizada."""
+    texto = str(valor or "").strip()
+    if not texto:
+        raise ValueError(f"Informe uma data válida em {campo}.")
+    candidato = texto.replace("Z", "+00:00")
+    try:
+        datetime.fromisoformat(candidato)
+        return texto
+    except ValueError:
+        try:
+            date.fromisoformat(texto)
+            return texto
+        except ValueError as erro:
+            raise ValueError(f"Data/hora inválida em {campo}: '{texto}'.") from erro
+
+
+def _parse_instante_utc(texto: str) -> tuple[datetime, bool]:
+    """Converte string ISO-8601 já validada em datetime timezone-aware (UTC) e flag `tem_hora`."""
+    limpo = texto.strip()
+    if "T" in limpo or " " in limpo:
+        dt = datetime.fromisoformat(limpo.replace("Z", "+00:00"))
+        dt_utc = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+        return dt_utc, True
+    dia = date.fromisoformat(limpo)
+    return datetime(dia.year, dia.month, dia.day, 0, 0, tzinfo=timezone.utc), False
+
+
+def validar_data_recebimento_externo(
+    recebida_em: str | None,
+    enviada_em: str | None,
+    *,
+    agora_utc: datetime | None = None,
+) -> str:
+    """Valida `recebidaEm` em UTC, bloqueando data futura (> agora + 1 min) ou anterior a `enviadaEm`."""
+    recebida_iso = normalizar_data_hora_iso(recebida_em, "recebidaEm")
+    recebida_dt, recebida_tem_hora = _parse_instante_utc(recebida_iso)
+    referencia = agora_utc or datetime.now(timezone.utc)
+    if referencia.tzinfo is None:
+        referencia = referencia.replace(tzinfo=timezone.utc)
+    limite_futuro = referencia.astimezone(timezone.utc) + timedelta(minutes=1)
+
+    if recebida_tem_hora:
+        if recebida_dt > limite_futuro:
+            raise ValueError("A data de recebimento não pode ser futura.")
+    elif recebida_dt.date() > limite_futuro.date():
+        raise ValueError("A data de recebimento não pode ser futura.")
+
+    if enviada_em and str(enviada_em).strip():
+        enviada_iso = normalizar_data_hora_iso(str(enviada_em), "enviadaEm")
+        enviada_dt, enviada_tem_hora = _parse_instante_utc(enviada_iso)
+        if not recebida_tem_hora:
+            if recebida_dt.date() < enviada_dt.date():
+                raise ValueError("A data de recebimento não pode ser anterior à data de envio.")
+        elif enviada_tem_hora:
+            if recebida_dt < enviada_dt:
+                raise ValueError("A data de recebimento não pode ser anterior à data de envio.")
+        elif recebida_dt < enviada_dt:
+            raise ValueError("A data de recebimento não pode ser anterior à data de envio.")
+
+    return recebida_iso
+
+
+def validar_pdf_upload(
+    nome_arquivo: str | None,
+    mime_type: str | None,
+    conteudo: bytes,
+    tamanho_maximo: int,
+) -> str:
+    """Valida extensão `.pdf`, MIME `application/pdf`, assinatura `%PDF-` e limite de tamanho."""
+    nome_bruto = str(nome_arquivo or "").strip()
+    nome_seguro = Path(nome_bruto.replace("\\", "/")).name
+    if not nome_seguro or not nome_seguro.lower().endswith(".pdf"):
+        raise ValueError("O arquivo do resultado externo deve ter extensão .pdf.")
+
+    mime_base = str(mime_type or "").split(";", 1)[0].strip().lower()
+    if mime_base != PDF_MIME_TYPE:
+        raise ValueError("O arquivo enviado deve possuir tipo MIME application/pdf.")
+
+    tamanho = len(conteudo)
+    if tamanho == 0:
+        raise ValueError("O arquivo PDF enviado está vazio.")
+    if tamanho > tamanho_maximo:
+        limite_mb = tamanho_maximo / (1024 * 1024)
+        raise ValueError(
+            f"O arquivo PDF excede o limite máximo permitido ({limite_mb:.1f} MB)."
+        )
+
+    if not conteudo.startswith(PDF_MAGIC_HEADER):
+        raise ValueError(
+            "O arquivo enviado não possui assinatura binária válida de documento PDF (%PDF-)."
+        )
+
+    return nome_seguro

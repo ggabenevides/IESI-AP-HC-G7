@@ -78,6 +78,11 @@ function codigosIhq(): string[] {
   return db.casos.flatMap((c) => c.ihqs.map((i) => i.codigoInternoIhq));
 }
 
+/** Códigos de todos os materiais ativos na árvore do caso (amostra, cassete e lâmina). */
+function codigosMateriaisCaso(itens: ItemMaterial[]): string[] {
+  return itens.flatMap((item) => [item.codigo, ...codigosMateriaisCaso(item.filhos ?? [])]);
+}
+
 export const casoServiceMock: CasoService = {
   async listar(): Promise<CasoAp[]> {
     await latencia();
@@ -352,6 +357,49 @@ export const casoServiceMock: CasoService = {
     return montarCaso(caso);
   },
 
+  async listarPatologistasElegiveis(): Promise<Responsavel[]> {
+    await latencia(100);
+    return [
+      { login: 'patologista', nome: 'Patologista / Preceptor' },
+      { login: 'patologista2', nome: 'Dra. Helena Preceptora' },
+    ];
+  },
+
+  async designarPatologista(numeroInterno: string, patologistaLogin: string, usuario: Responsavel): Promise<CasoAp> {
+    await latencia(150);
+    const caso = exigirCaso(numeroInterno);
+    if (!casoEstaAtivo(caso.status)) {
+      throw new ServiceError(409, `Não é possível designar patologista para caso com status ${STATUS_CASO[caso.status].rotulo}.`);
+    }
+    const elegiveis = await this.listarPatologistasElegiveis();
+    const normalizado = patologistaLogin.trim().toLowerCase();
+    const escolhido = elegiveis.find((item) => item.login.toLowerCase() === normalizado);
+    if (!escolhido) {
+      throw new ServiceError(422, 'Patologista informado não existe, está inativo ou não possui perfil PATOLOGISTA_PRECEPTOR.');
+    }
+    const anterior = caso.patologistaDesignado ?? null;
+    if (anterior && anterior.login.trim().toLowerCase() === escolhido.login.trim().toLowerCase()) {
+      return montarCaso(caso);
+    }
+    caso.patologistaDesignado = { login: escolhido.login, nome: escolhido.nome };
+    registrarHistorico(
+      caso,
+      usuario,
+      'Coordenação SAP',
+      'PATOLOGISTA_DESIGNADO',
+      anterior ? 'Patologista alterado' : 'Patologista designado',
+      anterior ? `Designação alterada de ${anterior.nome} para ${escolhido.nome}.` : `Caso designado para ${escolhido.nome}.`,
+    );
+    registrarAuditoria(
+      usuario,
+      'DESIGNAR_PATOLOGISTA',
+      `caso_ap:${caso.numeroInterno}`,
+      { patologistaDesignado: anterior },
+      { patologistaDesignado: caso.patologistaDesignado },
+    );
+    return montarCaso(caso);
+  },
+
   async buscar(termo: string, limite: number): Promise<ResultadoBuscaCasos> {
     await latencia(120);
     const alvo = normalizarTexto(termo);
@@ -365,11 +413,17 @@ export const casoServiceMock: CasoService = {
           c.solicitacao.codigoSolicitacao,
           // IHQ vinculadas: o código da solicitação delas também leva ao caso de origem
           ...c.ihqs.map((i) => i.solicitacaoAghuCodigo),
+          // Etiquetas de materiais (cassete e lâmina) levam direto ao caso na busca global
+          ...codigosMateriaisCaso(c.materiais ?? []),
         ].some((campo) => normalizarTexto(campo).includes(alvo)),
       )
       .sort((a, b) => {
         const exato = (c: CasoAp) =>
-          normalizarTexto(c.numeroInterno) === alvo || normalizarTexto(c.solicitacao.codigoSolicitacao) === alvo ? 0 : 1;
+          normalizarTexto(c.numeroInterno) === alvo ||
+          normalizarTexto(c.solicitacao.codigoSolicitacao) === alvo ||
+          codigosMateriaisCaso(c.materiais ?? []).some((cod) => normalizarTexto(cod) === alvo)
+            ? 0
+            : 1;
         const exatoA = exato(a);
         const exatoB = exato(b);
         return exatoA - exatoB || b.dataEntradaSap.localeCompare(a.dataEntradaSap);

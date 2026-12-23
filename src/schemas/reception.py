@@ -68,6 +68,11 @@ class AcionarPlantaoInput(PayloadRecepcao):
     numero_interno: str = Field(min_length=1)
 
 
+class DesignarPatologistaInput(PayloadRecepcao):
+    numero_interno: str = Field(min_length=1)
+    patologista_login: str = Field(min_length=1)
+
+
 class ContextoSemEtiqueta(PayloadRecepcao):
     tipo: Literal["SEM_ETIQUETA"]
 

@@ -48,6 +48,7 @@ from src.models.ap_ihq import (  # noqa: F401
     ApRodadaIhq,
     ApRodadaIhqAnticorpo,
 )
+from src.models.ap_coloracao_especial import ApColoracaoEspecial  # noqa: F401
 from src.models.ap_documento import ApDocumento  # noqa: F401
 target_metadata = Base.metadata
 

@@ -19,10 +19,14 @@ from ...models.ap_reception import (
     ApNaoConformidade,
     ApSolicitacao,
 )
+from ...models.usuario_perfil import Perfil as PerfilModel
+from ...models.usuario_perfil import Usuario, UsuarioPerfil
 from ..interfaces.reception_provider_interface import ReceptionProviderInterface
 from ...helpers.caso_etapa_helper import etapas_para_backfill
 from ...helpers.laudo_macroscopia_helper import registro_etapa
+from ...helpers.processamento_helper import NOMES_COLORACOES_LAMINA
 from .caso_etapa_sqlite_provider import CasoEtapaSqliteProvider
+from .catalogo_sqlite_provider import CatalogoSqliteProvider
 from .ihq_sqlite_provider import IhqSqliteProvider
 from .macroscopia_sqlite_provider import MacroscopiaSqliteProvider
 
@@ -41,6 +45,7 @@ _RELACOES_CASO = {
     "devolucoes",
     "historico",
     "laudoMacroscopico",
+    "nomesColoracoes",
 }
 
 
@@ -318,6 +323,13 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         """Busca número interno sem diferenciar caixa."""
         registro = await self.session.get(ApCaso, numero.strip().upper())
         return await self._caso_payload(registro) if registro else None
+
+    async def buscar_caso_por_item_material(self, codigo_item: str) -> dict[str, Any] | None:
+        """Localiza o caso dono de um item ativo em `ap_itens_material` (amostra, cassete ou lâmina)."""
+        item = await self.session.get(ApItemMaterial, codigo_item.strip().upper())
+        if item is None or _load(item.payload).get("removidoEm"):
+            return None
+        return await self.buscar_caso(item.caso_numero)
 
     async def salvar_caso(self, payload: dict[str, Any]) -> None:
         """Insere/atualiza estado base, deixando relações nas tabelas próprias."""
@@ -693,10 +705,19 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
         # exibe o texto da sua versão mais recente (corrigida, se houver correção).
         laudos = await self.macroscopia.listar_laudos(registro.numero_interno)
         texto_por_registro = {item["registroMacroscopiaId"]: item["texto"] for item in laudos}
+        itens_coloracoes = await CatalogoSqliteProvider(self.session).listar_coloracoes(
+            incluir_desativados=True
+        )
+        nomes_coloracoes = {
+            **NOMES_COLORACOES_LAMINA,
+            **{item["codigo"]: item["nome"] for item in itens_coloracoes},
+            "HE": "H&E",
+        }
+        payload["nomesColoracoes"] = nomes_coloracoes
         payload["registros"] = [
             *payload.get("registros", []),
             *(
-                registro_etapa(item, texto_por_registro.get(item["id"]))
+                registro_etapa(item, texto_por_registro.get(item["id"]), nomes_coloracoes)
                 for item in await self.macroscopia.listar_concluidos(registro.numero_interno)
             ),
         ]
@@ -812,3 +833,43 @@ class ReceptionSqliteProvider(ReceptionProviderInterface):
             historico.append(evento_payload)
         payload["historico"] = historico
         return payload
+
+    async def listar_patologistas_elegiveis(self) -> list[dict[str, str]]:
+        """Lista usuários ativos no banco local com perfil PATOLOGISTA_PRECEPTOR ativo."""
+        resultado = await self.session.execute(
+            select(Usuario.login_institucional, Usuario.nome)
+            .join(UsuarioPerfil, UsuarioPerfil.usuario_id == Usuario.id)
+            .join(PerfilModel, PerfilModel.id == UsuarioPerfil.perfil_id)
+            .where(
+                Usuario.ativo.is_(True),
+                PerfilModel.codigo == "PATOLOGISTA_PRECEPTOR",
+                PerfilModel.ativo.is_(True),
+            )
+            .order_by(Usuario.nome.asc(), Usuario.login_institucional.asc())
+        )
+        return [
+            {"login": login, "nome": nome}
+            for login, nome in resultado.all()
+        ]
+
+    async def buscar_patologista_elegivel(self, login: str) -> dict[str, str] | None:
+        """Busca um usuário ativo com perfil PATOLOGISTA_PRECEPTOR ativo pelo login normalizado."""
+        login_normalizado = login.strip().lower()
+        if not login_normalizado:
+            return None
+        resultado = await self.session.execute(
+            select(Usuario.login_institucional, Usuario.nome)
+            .join(UsuarioPerfil, UsuarioPerfil.usuario_id == Usuario.id)
+            .join(PerfilModel, PerfilModel.id == UsuarioPerfil.perfil_id)
+            .where(
+                Usuario.login_institucional == login_normalizado,
+                Usuario.ativo.is_(True),
+                PerfilModel.codigo == "PATOLOGISTA_PRECEPTOR",
+                PerfilModel.ativo.is_(True),
+            )
+            .limit(1)
+        )
+        linha = resultado.first()
+        if linha is None:
+            return None
+        return {"login": linha[0], "nome": linha[1]}

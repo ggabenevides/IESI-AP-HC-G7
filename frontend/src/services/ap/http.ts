@@ -21,6 +21,7 @@ import {
   type AghuService,
   type AuditoriaService,
   type CasoService,
+  type CatalogoService,
   type IhqService,
   type MacroscopiaService,
   type MascaraService,
@@ -87,6 +88,9 @@ export const casoServiceHttp: CasoService = {
     requisicao(() => api.post('/api/ap/ihqs/cancelamento', { codigoInternoIhq, motivo })),
   registrarAcionamentoPlantao: (numeroInterno: string, _usuario: Responsavel) =>
     requisicao(() => api.post('/api/ap/casos/acionamentos-plantao', { numeroInterno })),
+  listarPatologistasElegiveis: () => requisicao(() => api.get('/api/ap/patologistas-elegiveis')),
+  designarPatologista: (numeroInterno: string, patologistaLogin: string, _usuario: Responsavel) =>
+    requisicao(() => api.patch('/api/ap/casos/patologista', { numeroInterno, patologistaLogin })),
   buscar: (termo: string, limite: number) =>
     requisicao(() => api.get('/api/ap/casos/busca', { params: { termo, limite } })),
 };
@@ -154,12 +158,18 @@ export const processamentoServiceHttp: ProcessamentoService = {
   registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/processamento/chegadas', { codigo })),
   obterBancada: (numeroInterno) =>
     requisicao(() => api.get('/api/ap/processamento/bancada', { params: { numero: numeroInterno } })),
+  salvarBancada: (input) => requisicao(() => api.put('/api/ap/processamento/bancada', input)),
   gerarLaminasSugeridas: (numeroInterno) =>
     requisicao(() => api.post('/api/ap/processamento/laminas/sugeridas', { numeroInterno })),
   criarLamina: (input) => requisicao(() => api.post('/api/ap/processamento/laminas', input)),
   removerLamina: (numeroInterno, codigo) =>
     requisicao(() => api.delete('/api/ap/processamento/laminas', { params: { numero: numeroInterno, codigo } })),
-  concluir: (numeroInterno) => requisicao(() => api.post('/api/ap/processamento/conclusao', { numeroInterno })),
+  concluir: (input) =>
+    requisicao(() =>
+      api.post('/api/ap/processamento/conclusao', typeof input === 'string' ? { numeroInterno: input } : input),
+    ),
+  registrarNaoConformidade: (input) =>
+    requisicao(() => api.post('/api/ap/processamento/nao-conformidades', input)),
 };
 
 /** Cadastro de máscaras (`mascaras:gerenciar`) e máscaras ativas da bancada (`macroscopia:registrar`). */
@@ -184,8 +194,50 @@ export const ihqServiceHttp: IhqService = {
   obterBancada: (codigoInternoIhq) =>
     requisicao(() => api.get('/api/ap/ihq/bancada', { params: { codigo: codigoInternoIhq } })),
   criarRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas', input)),
+  criarRodadaExterna: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/externa', input)),
+  registrarRetornoExterno: (input) => {
+    const form = new FormData();
+    form.append('codigoInternoIhq', input.codigoInternoIhq);
+    form.append('rodadaId', String(input.rodadaId));
+    form.append('recebidaEm', input.recebidaEm);
+    if (input.observacao?.trim()) form.append('observacao', input.observacao.trim());
+    form.append('arquivo', input.arquivo);
+    return requisicao(() =>
+      api.post('/api/ap/ihq/rodadas/retorno-externo', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }),
+    );
+  },
+  baixarDocumento: (documentoId) =>
+    requisicao(() => api.get<Blob>(`/api/ap/documentos/${documentoId}/download`, { responseType: 'blob' })),
   atualizarRodada: (input) => requisicao(() => api.put('/api/ap/ihq/rodadas', input)),
   concluirRodada: (input) => requisicao(() => api.post('/api/ap/ihq/rodadas/conclusao', input)),
   concluirExame: (input) => requisicao(() => api.post('/api/ap/ihq/conclusao', input)),
+  registrarNaoConformidade: (input) => requisicao(() => api.post('/api/ap/ihq/nao-conformidades', input)),
+};
+
+/** Gestão administrativa (`ihq:gerenciar_catalogos`) e leitura ativa de colorações pelas bancadas. */
+export const catalogoServiceHttp: CatalogoService = {
+  listarAnticorpos: (filtros = {}) => {
+    const params: Record<string, string | boolean> = {};
+    if (filtros.busca?.trim()) params.busca = filtros.busca.trim();
+    if (filtros.incluirDesativados) params.incluirDesativados = true;
+    return requisicao(() => api.get('/api/ap/ihq/catalogos/anticorpos', { params }));
+  },
+  criarAnticorpo: (input) => requisicao(() => api.post('/api/ap/ihq/catalogos/anticorpos', input)),
+  atualizarAnticorpo: (id, input) => requisicao(() => api.put(`/api/ap/ihq/catalogos/anticorpos/${id}`, input)),
+  alterarSituacaoAnticorpo: (id, ativo) =>
+    requisicao(() => api.patch(`/api/ap/ihq/catalogos/anticorpos/${id}/situacao`, { ativo })),
+  listarColoracoes: (filtros = {}) => {
+    const params: Record<string, string | boolean> = {};
+    if (filtros.busca?.trim()) params.busca = filtros.busca.trim();
+    if (filtros.incluirDesativados) params.incluirDesativados = true;
+    return requisicao(() => api.get('/api/ap/catalogos/coloracoes', { params }));
+  },
+  listarColoracoesAtivas: () => requisicao(() => api.get('/api/ap/catalogos/coloracoes/ativas')),
+  criarColoracao: (input) => requisicao(() => api.post('/api/ap/catalogos/coloracoes', input)),
+  atualizarColoracao: (id, input) => requisicao(() => api.put(`/api/ap/catalogos/coloracoes/${id}`, input)),
+  alterarSituacaoColoracao: (id, ativo) =>
+    requisicao(() => api.patch(`/api/ap/catalogos/coloracoes/${id}/situacao`, { ativo })),
 };
 

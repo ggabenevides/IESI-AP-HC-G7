@@ -255,11 +255,12 @@ def test_rbac_concede_permissoes_ihq_e_documentos_apenas_aos_perfis_autorizados(
         Permissao.IHQ_CONCLUIR.value,
         Permissao.DOCUMENTOS_CONSULTAR.value,
     } <= permissoes_ihq
-    # IHQ-0017: a gestão de catálogos (IHQ-0006) ainda não tem endpoint e não recebe permissão.
-    assert "ihq:gerenciar_catalogos" not in {p.value for p in Permissao}
+    # IHQ-0006 (decisão oficial do HC em 21/12): gestão de catálogos exclusiva da Coordenação.
+    assert Permissao.IHQ_GERENCIAR_CATALOGOS.value not in permissoes_ihq
 
     permissoes_admin = set(resolver_permissoes([Perfil.COORDENACAO_ADMINISTRADOR.value]))
     assert Permissao.DOCUMENTOS_CONSULTAR.value in permissoes_admin
+    assert Permissao.IHQ_GERENCIAR_CATALOGOS.value in permissoes_admin
     assert Permissao.IHQ_REGISTRAR.value not in permissoes_admin
     assert Permissao.IHQ_CONCLUIR.value not in permissoes_admin
 

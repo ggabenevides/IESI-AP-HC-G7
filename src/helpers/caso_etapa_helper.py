@@ -14,7 +14,10 @@ OBSERVACAO_INTERROMPIDA = "Etapa interrompida: o caso estava {status} quando as 
 RETORNOS = {
     "DEVOLVIDA_RECEPCAO": ("ERRO", "Devolvido à Recepção"),
     "EXAME_CANCELADO": ("ERRO", "Exame cancelado"),
+    "EXAME_REJEITADO": ("ERRO", "Exame rejeitado"),
     "RETORNO_DEVOLUCAO": ("ERRO", "Regularizado após devolução"),
+    "RETORNO_ERRO_PROCESSAMENTO": ("ERRO", "Retorno por erro (Processamento)"),
+    "IHQ_INTERROMPIDA": ("ERRO", "IHQ rejeitada/interrompida"),
     "REVISAO_PECA": ("TECNICO", "Revisão da peça"),
     "RETORNO_MACROSCOPIA": ("TECNICO", "Retornado à Macroscopia"),
 }

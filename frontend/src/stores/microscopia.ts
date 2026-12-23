@@ -7,9 +7,10 @@ import type { ItemFilaMicroscopia } from '../types/ap';
 export interface FiltrosFila {
   busca: string;
   somenteUrgentes: boolean;
+  somenteMeus: boolean;
 }
 
-export const filtrosFilaVazios = (): FiltrosFila => ({ busca: '', somenteUrgentes: false });
+export const filtrosFilaVazios = (): FiltrosFila => ({ busca: '', somenteUrgentes: false, somenteMeus: false });
 
 /** Falha ao carregar a fila: `negado` (403), `indisponivel` (rede/5xx) ou `erro` (demais casos). */
 export interface ErroFila {

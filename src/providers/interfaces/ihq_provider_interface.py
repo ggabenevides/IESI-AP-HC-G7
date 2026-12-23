@@ -23,6 +23,12 @@ class IhqProviderInterface(ABC):
         """Lista laboratórios externos ordenados por nome."""
 
     @abstractmethod
+    async def buscar_laboratorio_externo(
+        self, laboratorio_id: int
+    ) -> dict[str, Any] | None:
+        """Retorna um laboratório externo pelo identificador ou None."""
+
+    @abstractmethod
     async def buscar_exame(self, codigo_interno_ihq: str) -> dict[str, Any] | None:
         """Retorna exame de IHQ com colunas promovidas e rodadas associadas."""
 
@@ -85,6 +91,22 @@ class IhqProviderInterface(ABC):
         """Cria rodada interna em `EM_EXECUCAO` e seus anticorpos com `disponibilidade_verificada = 'INTERNO'`."""
 
     @abstractmethod
+    async def criar_rodada_externa(
+        self,
+        *,
+        codigo_interno_ihq: str,
+        numero_rodada: int,
+        blocos_selecionados: Sequence[str],
+        anticorpo_ids: Sequence[int],
+        responsavel: dict[str, str],
+        enviada_em: str,
+        agora: str,
+        laboratorio_externo_id: int | None = None,
+        observacao: str | None = None,
+    ) -> dict[str, Any]:
+        """Cria rodada externa em `AGUARDANDO_RESULTADO` e anticorpos com `disponibilidade_verificada = 'EXTERNO'`."""
+
+    @abstractmethod
     async def atualizar_rodada_interna(
         self,
         *,
@@ -108,6 +130,18 @@ class IhqProviderInterface(ABC):
         atualizar_observacao: bool = False,
     ) -> dict[str, Any] | None:
         """Fecha rodada em `EM_EXECUCAO` como `CONCLUIDA` de forma condicional."""
+
+    @abstractmethod
+    async def concluir_rodada_externa(
+        self,
+        *,
+        rodada_id: int,
+        recebida_em: str,
+        agora: str,
+        observacao: str | None = None,
+        atualizar_observacao: bool = False,
+    ) -> dict[str, Any] | None:
+        """Conclui rodada externa `AGUARDANDO_RESULTADO` -> `CONCLUIDA` e marca anticorpos ativos como `EXECUTADO`."""
 
     @abstractmethod
     async def cancelar_rodadas_abertas(
@@ -137,6 +171,16 @@ class IhqProviderInterface(ABC):
         atualizar_conclusao: bool = False,
     ) -> dict[str, Any] | None:
         """Atualiza `ap_exames_ihq.status` (e payload) na sessão corrente; condicional se `status_esperado` vier."""
+
+    @abstractmethod
+    async def registrar_impedimento_exame(
+        self,
+        codigo_interno_ihq: str,
+        impedimento: dict[str, Any],
+        *,
+        status_esperado: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Encerra a IHQ (`CANCELADA`) gravando metadados `impedimento` no payload sem tocar no HP."""
 
     @abstractmethod
     async def sincronizar_ihqs_legadas(self) -> int:

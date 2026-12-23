@@ -21,6 +21,7 @@ from ..helpers.fluxo_helper import STATUS_CASO_POR_ETAPA, proxima_etapa
 from ..helpers.laudo_macroscopia_helper import rotulo_amostra, texto_consolidado
 from ..helpers.mascara_helper import tem_lacuna_pendente
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
+from ..providers.interfaces.catalogo_provider_interface import CatalogoProviderInterface
 from ..providers.interfaces.macroscopia_provider_interface import MacroscopiaProviderInterface
 from ..providers.interfaces.reception_provider_interface import ReceptionProviderInterface
 from .etapa_setor_controller import STATUS_FORA_DA_FILA, EtapaSetorController, SituacaoFila
@@ -128,9 +129,25 @@ class MacroscopiaController(EtapaSetorController):
         etapas: CasoEtapaProviderInterface,
         session: AsyncSession,
         registros: MacroscopiaProviderInterface | None = None,
+        catalogo: CatalogoProviderInterface | None = None,
     ):
         super().__init__(casos, etapas, session)
         self.registros = registros
+        self.catalogo = catalogo
+
+    async def _coloracoes_ativas(self) -> list[dict[str, str]]:
+        """Colorações especiais ativas do banco (sem H&E), com fallback para o catálogo estático."""
+        if self.catalogo is None:
+            return list(CATALOGO_COLORACOES)
+        itens = await self.catalogo.listar_coloracoes(incluir_desativados=False)
+        return [{"codigo": item["codigo"], "nome": item["nome"]} for item in itens]
+
+    async def _nomes_coloracoes(self) -> dict[str, str]:
+        """Mapa completo `codigo -> nome` (ativas e desativadas) para exibir itens históricos."""
+        if self.catalogo is None:
+            return dict(NOMES_COLORACOES)
+        itens = await self.catalogo.listar_coloracoes(incluir_desativados=True)
+        return {**NOMES_COLORACOES, **{item["codigo"]: item["nome"] for item in itens}}
 
     # --- Registro da macroscopia (change add-macroscopy-record) -----------------------------
 
@@ -167,7 +184,8 @@ class MacroscopiaController(EtapaSetorController):
             "cassetes": await self._cassetes(caso["numeroInterno"]),
             # Copiar e imprimir usam a versão vigente do laudo (add-macroscopy-report).
             "laudos": await registros.listar_laudos(caso["numeroInterno"]),
-            "catalogoColoracoes": CATALOGO_COLORACOES,
+            "catalogoColoracoes": await self._coloracoes_ativas(),
+            "nomesColoracoes": await self._nomes_coloracoes(),
             "justificativasSemCassete": [
                 {"codigo": codigo, "rotulo": rotulo.capitalize()} for codigo, rotulo in JUSTIFICATIVAS_SEM_CASSETE.items()
             ],
@@ -280,7 +298,16 @@ class MacroscopiaController(EtapaSetorController):
 
         agora = agora_iso()
         responsavel = responsavel_autenticado(usuario)
-        laudo = (entrada.get("textoLaudo") or "").strip() or texto_consolidado(numero, dados["descricoesAmostras"])
+        nomes_coloracoes = await self._nomes_coloracoes()
+        laudo = (entrada.get("textoLaudo") or "").strip() or texto_consolidado(
+            numero,
+            dados["descricoesAmostras"],
+            nomes_coloracoes=nomes_coloracoes,
+            tipo_material=dados.get("tipoMaterial"),
+            peso_gramas=dados.get("pesoGramas"),
+            medidas=dados.get("medidas"),
+            sobra_em_fixador=dados.get("sobraEmFixador"),
+        )
         if tem_lacuna_pendente(laudo):
             raise HTTPException(status_code=422, detail="Preencha as lacunas da máscara no texto do laudo.")
         dados.update({
@@ -324,18 +351,23 @@ class MacroscopiaController(EtapaSetorController):
         return sorted(cassetes, key=lambda item: ordem_rotulo(item["rotulo"]))
 
     @staticmethod
-    def _campos_cassete(entrada: dict[str, Any]) -> dict[str, Any]:
-        """Valida fragmentos (1 a 10 ou “Vários”) e colorações do catálogo; a H&E é implícita."""
+    def _campos_cassete(
+        entrada: dict[str, Any],
+        codigos_ativos: set[str],
+        codigos_preservados: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Valida fragmentos (1 a 10 ou “Vários”) e colorações ativas do catálogo; a H&E é implícita."""
         quantidade, varios = entrada.get("quantidadeFragmentos"), bool(entrada.get("fragmentosVarios"))
         if quantidade and varios:
             raise HTTPException(status_code=422, detail="Informe a quantidade de fragmentos (1 a 10) ou “Vários”, não os dois.")
+        permitidos = codigos_ativos | (codigos_preservados or set())
         coloracoes: list[str] = []
         for bruto in entrada.get("coloracoesEspeciais") or []:
             codigo = str(bruto).strip().upper()
             if codigo == COLORACAO_IMPLICITA:
                 raise HTTPException(status_code=422, detail="A H&E é feita em todo cassete e não precisa ser marcada.")
-            if codigo not in NOMES_COLORACOES:
-                raise HTTPException(status_code=422, detail=f"A coloração {bruto} não está no catálogo.")
+            if codigo not in permitidos:
+                raise HTTPException(status_code=422, detail=f"A coloração {bruto} não está ativa no catálogo.")
             if codigo not in coloracoes:
                 coloracoes.append(codigo)
         return {
@@ -401,7 +433,8 @@ class MacroscopiaController(EtapaSetorController):
         if amostra is None:
             raise HTTPException(status_code=422, detail=f"A amostra {codigo_amostra} não pertence a este caso.")
         rotulo = self._validar_rotulo(entrada.get("rotulo") or proximo_rotulo(cassetes), codigo_amostra, cassetes)
-        campos = self._campos_cassete(entrada)
+        codigos_ativos = {item["codigo"] for item in await self._coloracoes_ativas()}
+        campos = self._campos_cassete(entrada, codigos_ativos)
         if campos["descricao"] is None and not any(item["codigoAmostra"] == codigo_amostra for item in cassetes):
             campos["descricao"] = amostra["descricaoMaterial"] or None  # 1º cassete herda a descrição da amostra
         registros = self._exigir_registros()
@@ -424,10 +457,12 @@ class MacroscopiaController(EtapaSetorController):
         numero = caso["numeroInterno"]
         anterior = self._cassete_da_ocorrencia(entrada["codigo"], cassetes, ocorrencia, numero)
         rotulo = self._validar_rotulo(entrada["rotulo"], anterior["codigoAmostra"], cassetes, anterior["codigo"])
+        codigos_ativos = {item["codigo"] for item in await self._coloracoes_ativas()}
+        codigos_preservados = {str(c).strip().upper() for c in anterior.get("coloracoesEspeciais") or []}
         dados = {chave: valor for chave, valor in anterior.items() if chave not in ("codigo", "codigoAmostra")}
         dados.update({
             "rotulo": rotulo,
-            **self._campos_cassete(entrada),
+            **self._campos_cassete(entrada, codigos_ativos, codigos_preservados),
             "atualizadoPor": responsavel_autenticado(usuario),
             "atualizadoEm": agora_iso(),
         })

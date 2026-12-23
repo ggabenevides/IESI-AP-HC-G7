@@ -24,6 +24,7 @@ from ..schemas.reception import (
     CancelarExameSolicitacaoInput,
     CancelarIhqInput,
     ConfirmarEntradaInput,
+    DesignarPatologistaInput,
     RegistrarNaoConformidadeInput,
     VincularIhqInput,
 )
@@ -143,6 +144,33 @@ async def buscar_casos_elegiveis_ihq(
 ) -> list[dict[str, Any]]:
     """Pesquisa os casos existentes usados pela tela de vínculo IHQ."""
     return await _controller(provider, session).buscar_elegiveis_ihq(termo)
+
+
+@router.get("/patologistas-elegiveis")
+async def listar_patologistas_elegiveis(
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.CASOS_DESIGNAR_PATOLOGISTA)),
+    provider: ReceptionProviderInterface = Depends(get_reception_provider),
+    session: AsyncSession = Depends(get_app_db_session),
+) -> list[dict[str, str]]:
+    """Lista usuários ativos com perfil PATOLOGISTA_PRECEPTOR para designação pela Coordenação."""
+    return await _controller(provider, session).listar_patologistas_elegiveis()
+
+
+@router.patch("/casos/patologista")
+async def designar_patologista(
+    entrada: DesignarPatologistaInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.CASOS_DESIGNAR_PATOLOGISTA)),
+    provider: ReceptionProviderInterface = Depends(get_reception_provider),
+    session: AsyncSession = Depends(get_app_db_session),
+) -> dict[str, Any]:
+    """Atribui ou altera o patologista responsável de um caso ativo em qualquer etapa."""
+    try:
+        return await _controller(provider, session).designar_patologista(
+            entrada.numero_interno, entrada.patologista_login, usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(session, erro)
 
 
 @router.get("/casos/{numero:path}")

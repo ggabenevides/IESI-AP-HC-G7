@@ -40,6 +40,21 @@
           <ExclamationTriangleIcon class="h-4 w-4" aria-hidden="true" />
           Somente urgentes
         </button>
+        <button
+          v-if="authStore.hasPermission('microscopia:revisar_parecer')"
+          type="button"
+          :aria-pressed="filtros.somenteMeus"
+          :class="
+            filtros.somenteMeus
+              ? 'border-paper-primary bg-paper-primary-soft text-paper-primary-strong'
+              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+          "
+          class="focus-ring inline-flex h-[38px] items-center gap-2 rounded-md border px-3 text-sm font-semibold transition active:scale-95"
+          @click="filtros.somenteMeus = !filtros.somenteMeus"
+        >
+          <UserIcon class="h-4 w-4" aria-hidden="true" />
+          Designados para mim
+        </button>
       </div>
 
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -67,6 +82,10 @@
             <span class="block font-semibold text-gray-800">{{ item.paciente }}</span>
             <span class="text-xs text-gray-500">Pront. {{ item.prontuario }}</span>
           </template>
+          <template #cell-patologista="{ item }">
+            <span v-if="item.patologista" class="text-sm font-medium text-gray-800">{{ item.patologista }}</span>
+            <Badge v-else variant="warning" size="sm">Pendente de designação</Badge>
+          </template>
           <template #cell-desde="{ item }">
             <span class="block text-gray-800">{{ item.desde }}</span>
             <span class="text-xs text-gray-500">{{ item.decorrido }}</span>
@@ -81,17 +100,21 @@
 import { computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
-import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@heroicons/vue/24/outline';
+import { ExclamationTriangleIcon, MagnifyingGlassIcon, UserIcon } from '@heroicons/vue/24/outline';
 import Alert from '../../components/Alert.vue';
 import Badge from '../../components/Badge.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import DataTable from '../../components/DataTable.vue';
 import FilterChips, { type FilterChip } from '../../components/FilterChips.vue';
+import { useResponsavel } from '../../composables/useResponsavel';
 import { formatarDataHora, tempoDecorrido } from '../../helpers/formato';
+import { useAuthStore } from '../../stores/auth';
 import { filtrosFilaVazios, useMicroscopiaStore, type FiltrosFila } from '../../stores/microscopia';
 
 const router = useRouter();
+const authStore = useAuthStore();
+const responsavel = useResponsavel();
 const store = useMicroscopiaStore();
 const { filtros } = storeToRefs(store);
 
@@ -100,6 +123,7 @@ const colunas = [
   { text: 'Paciente', value: 'paciente' },
   { text: 'Nº AGHU', value: 'aghu' },
   { text: 'Material', value: 'material' },
+  { text: 'Patologista', value: 'patologista' },
   { text: 'Na microscopia desde', value: 'desde' },
 ];
 
@@ -124,6 +148,12 @@ const resultado = computed(() => {
       if (!alvo.some((valor) => valor.toUpperCase().includes(termo))) return false;
     }
     if (f.somenteUrgentes && !item.urgente) return false;
+    if (f.somenteMeus) {
+      const loginAtual = (authStore.user?.username ?? responsavel.value.login).trim().toLowerCase();
+      if (!item.patologistaDesignado || item.patologistaDesignado.login.trim().toLowerCase() !== loginAtual) {
+        return false;
+      }
+    }
     return true;
   });
 });
@@ -137,12 +167,15 @@ const linhas = computed(() =>
     prontuario: item.prontuario,
     aghu: item.codigoSolicitacao,
     material: item.material,
+    patologista: item.patologistaDesignado?.nome ?? null,
     desde: formatarDataHora(item.etapaAtualDesde),
     decorrido: tempoDecorrido(item.etapaAtualDesde),
   })),
 );
 
-const filtrosAtivos = computed(() => filtros.value.busca.trim() !== '' || filtros.value.somenteUrgentes);
+const filtrosAtivos = computed(
+  () => filtros.value.busca.trim() !== '' || filtros.value.somenteUrgentes || filtros.value.somenteMeus,
+);
 
 /** Mensagem do vazio: distingue "não há casos na fila" de "nenhum caso atende aos filtros". */
 const textoVazio = computed(() =>
@@ -159,6 +192,7 @@ const chips = computed<FilterChip[]>(() => {
   const lista: FilterChip[] = [];
   if (f.busca.trim()) lista.push({ key: 'busca', label: `Busca: "${f.busca.trim()}"` });
   if (f.somenteUrgentes) lista.push({ key: 'somenteUrgentes', label: 'Somente urgentes' });
+  if (f.somenteMeus) lista.push({ key: 'somenteMeus', label: 'Designados para mim' });
   return lista;
 });
 

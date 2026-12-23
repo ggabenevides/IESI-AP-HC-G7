@@ -4,23 +4,28 @@ Registra decisões provisórias e alinhamentos pendentes do módulo de IHQ (Dupl
 
 | ID | Assunto | Situação |
 | --- | --- | --- |
-| IHQ-D01 | Independência do status do HP durante a IHQ | PROVISÓRIA (aguarda pergunta 3 ao SAP) |
+| IHQ-D01 | Independência do status do HP durante a IHQ | DECIDIDA (confirmada pelo HC em 21/12) |
 | IHQ-D02 | Vínculo de ocorrências `IHQ` via `ap_casos_etapa.codigo_interno_ihq` | DECIDIDA |
 | IHQ-D03 | Leitura de `tipoItem`/`origem` no `payload` de `ap_itens_material` em lote | DECIDIDA (alinhar promoção futura com Dupla A) |
 | IHQ-D04 | Separação técnica (bancada IHQ) × médica (laudo próprio da IHQ) | PROVISÓRIA (aguarda perguntas 1 e 2 ao SAP) |
 | IHQ-D05 | Módulo genérico `/api/ap/documentos` com `documentos:consultar` | PROVISÓRIA (aguarda pergunta 10 ao SAP) |
-| IHQ-D06 | `IH-0002/26` da demo bloqueada para conclusão até o fluxo externo | DECIDIDA (até `IHQ-0004`) |
+| IHQ-D06 | `IH-0002/26` da demo liberada via fluxo externo com PDF (`add-ihq-external-lab`) | DECIDIDA (concluída em `IHQ-0004`) |
 | IHQ-D07 | Rodadas sequenciais e chegada condicionada a bloco ativo do HP | DECIDIDA (cards IHQ-0002/0003/0005) |
 | IHQ-D08 | Cancelamento encerra rodadas abertas e a ocorrência `IHQ` | DECIDIDA |
+| IHQ-D09 | Gestão de catálogos vivos (Anticorpos e Colorações Especiais) exclusiva da Coordenação, sem CRUD de laboratórios externos | DECIDIDA (decisão oficial do HC em 21/12, card IHQ-0006) |
 
-## Detalhamento das decisões IHQ-D06 a IHQ-D08
+## Detalhamento das decisões IHQ-D06 a IHQ-D09
 
-- **IHQ-D06:** a rodada externa de `IH-0002/26` permanece `AGUARDANDO_RESULTADO`, e a conclusão técnica responde `422` enquanto houver rodada aberta. O recebimento do resultado externo, com anexo do PDF, pertence a `add-ihq-external-lab` (`IHQ-0004`). Até lá, roteiros de teste não devem tentar concluir `IH-0002/26`. O caso `HP-0006/26` já segue na fila da Microscopia (IHQ-D01).
+- **IHQ-D06:** *(Encerrada em `add-ihq-external-lab` / `IHQ-0004`)* — o envio externo (`POST /api/ap/ihq/rodadas/externa`, com `laboratorioExternoId` opcional conforme decisão oficial do HC em 21/12) e o registro de retorno externo com anexo PDF (`POST /api/ap/ihq/rodadas/retorno-externo`) concluem rodadas externas em `AGUARDANDO_RESULTADO`, transitando o exame para `RESULTADO_RECEBIDO` e liberando a conclusão técnica (inclusive de `IH-0002/26`). O caso `HP-0006/26` permanece independente na fila da Microscopia (IHQ-D01 confirmada em 21/12).
 - **IHQ-D07:**
   - nova rodada só pode ser criada sem outra rodada aberta (`422`);
   - a chegada de IHQ `SOLICITADA` exige bloco ativo do caso de origem (`409` "aguardando blocos do HP");
   - a fila mostra o selo "Aguardando blocos do HP" enquanto o caso não tiver blocos.
 - **IHQ-D08:** o cancelamento da IHQ (`casos:cancelar`) move as rodadas abertas para `CANCELADA` e dispensa a ocorrência `IHQ` com a observação `EXAME_CANCELADO`, na mesma transação e com auditoria. O caso de origem não é alterado. A interrupção a partir da bancada continua pendente da pergunta 8 ao SAP (`IHQ-0007`).
+- **IHQ-D09 (decisão oficial do HC em 21/12 — `add-ihq-catalogs-management` / `IHQ-0006`):**
+  - a Coordenação do SAP (`COORDENACAO_ADMINISTRADOR`, permissão `ihq:gerenciar_catalogos`) gerencia com exclusividade dois catálogos vivos sem exclusão física: **Anticorpos (IHQ)** (`ap_anticorpos`, `/api/ap/ihq/catalogos/anticorpos`) e **Colorações Especiais** (`ap_coloracoes_especiais`, `/api/ap/catalogos/coloracoes`, mantendo H&E implícita e fora do catálogo);
+  - o HC definiu que o sistema **não** deve fazer distinção nem manter CRUD administrativo de laboratórios externos (parceria com Fleury interrompida); a tabela `ap_laboratorios_externos` permanece apenas para integridade histórica de rodadas já gravadas;
+  - editar ou desativar um item de catálogo nunca altera rodadas de IHQ (`disponibilidade_verificada`), cassetes ou lâminas já gravados; Macroscopia e Processamento consomem as colorações ativas do banco com preservação de nomes históricos via `nomesColoracoes`.
 
 ## Alinhamentos técnicos entre duplas
 
@@ -41,7 +46,7 @@ Registra decisões provisórias e alinhamentos pendentes do módulo de IHQ (Dupl
 6. **Entrada operacional de IHQ externa/antiga (`IHQ-0008`):** quando chega material externo com pedido de IHQ (ou pedido sobre HP anterior ao sistema), abre-se Revisão interna obrigatória antes ou a IHQ entra diretamente no setor? Caso entre direto, o registro interno pode usar um caso-suporte de Revisão sem caso de origem (mesmo sem etapa operacional de Revisão)?
 7. **Motivos de não conformidade da bancada (`IHQ-0007`):** quais motivos próprios devem constar na lista padronizada da bancada de IHQ (ex.: *material insuficiente*, *bloco não localizado*, *falha de controle*)?
 8. **Desfecho e cancelamento na bancada (`IHQ-0007`):** quem pode cancelar/interromper a IHQ a partir da bancada e qual é o desfecho operacional?
-9. **Catálogos oficiais (`IHQ-0001`/`IHQ-0006`):** qual é a lista oficial de anticorpos (nome e sigla) e quais laboratórios externos são usados além do A.C. Camargo?
+9. ~~**Catálogos oficiais (`IHQ-0001`/`IHQ-0006`):**~~ *(Encerrada em 21/12 — IHQ-D09)*: o SAP gerencia diretamente os catálogos vivos de **Anticorpos** e **Colorações Especiais** na tela `/configuracoes/catalogos`; não há distinção nem CRUD de laboratórios externos (parceria com Fleury interrompida).
 10. **Acesso ao PDF externo (`IHQ-0004`):** quais perfis podem abrir/baixar o PDF do resultado externo anexado ao caso?
-11. **Gestão dos catálogos (`IHQ-0006`):** além da Coordenação do SAP, o Técnico de IHQ ou o Patologista também devem poder cadastrar/desativar anticorpos e laboratórios externos?
+11. ~~**Gestão dos catálogos (`IHQ-0006`):**~~ *(Encerrada em 21/12 — IHQ-D09)*: exclusiva da Coordenação do SAP (`COORDENACAO_ADMINISTRADOR` via `ihq:gerenciar_catalogos`).
 *(Pauta conjunta PR #11 — Macroscopia: o patologista/preceptor precisa operar a bancada/fila da Macroscopia ou apenas corrigir o laudo macroscópico e solicitar revisão da peça?)*

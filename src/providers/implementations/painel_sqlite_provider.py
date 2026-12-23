@@ -11,12 +11,19 @@ from ...models.ap_reception import ApCaso, ApSolicitacao
 from ..interfaces.painel_provider_interface import PainelProviderInterface
 
 
-def _urgente(payload: str | None) -> bool:
-    """Extrai apenas a marca de urgência do payload do caso, descartando o restante."""
+def _metadados_sem_pii(payload: str | None) -> tuple[bool, dict[str, str] | None]:
+    """Extrai apenas urgência e patologista designado (profissional), descartando todo o restante."""
     try:
-        return bool(json.loads(payload or "{}").get("urgente"))
+        dados = json.loads(payload or "{}")
     except (ValueError, AttributeError):
-        return False
+        return False, None
+    urgente = bool(dados.get("urgente"))
+    pat = dados.get("patologistaDesignado")
+    if isinstance(pat, dict) and pat.get("login") and pat.get("nome"):
+        patologista = {"login": str(pat["login"]), "nome": str(pat["nome"])}
+    else:
+        patologista = None
+    return urgente, patologista
 
 
 class PainelSqliteProvider(PainelProviderInterface):
@@ -27,14 +34,21 @@ class PainelSqliteProvider(PainelProviderInterface):
         self.session = session
 
     async def listar_casos(self) -> list[dict[str, Any]]:
-        """Projeta só número, tipo, status e urgência de cada caso."""
+        """Projeta só número, tipo, status, urgência e patologista designado de cada caso (sem PII)."""
         resultado = await self.session.execute(
             select(ApCaso.numero_interno, ApCaso.tipo_exame, ApCaso.status, ApCaso.payload)
         )
-        return [
-            {"numeroInterno": numero, "tipoExame": tipo, "status": status, "urgente": _urgente(payload)}
-            for numero, tipo, status, payload in resultado.all()
-        ]
+        itens: list[dict[str, Any]] = []
+        for numero, tipo, status, payload in resultado.all():
+            urgente, patologista = _metadados_sem_pii(payload)
+            itens.append({
+                "numeroInterno": numero,
+                "tipoExame": tipo,
+                "status": status,
+                "urgente": urgente,
+                "patologistaDesignado": patologista,
+            })
+        return itens
 
     async def listar_ocorrencias(self) -> list[dict[str, Any]]:
         """Lista as ocorrências em ordem de caso e sequência, sem responsáveis nem observações."""

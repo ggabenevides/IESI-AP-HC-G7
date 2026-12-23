@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { useResponsavel } from '../composables/useResponsavel';
 import { auditoriaService, casoService } from '../services/ap';
-import type { AuditLog, CasoAp, CasoElegivelIhq, ResultadoBuscaCasos, StatusCaso, TipoCasoPrincipal } from '../types/ap';
+import type { AuditLog, CasoAp, CasoElegivelIhq, Responsavel, ResultadoBuscaCasos, StatusCaso, TipoCasoPrincipal } from '../types/ap';
 
 /** Filtros da Consulta de casos (mantidos ao ir e voltar do detalhe). */
 export interface FiltrosConsulta {
@@ -12,6 +12,7 @@ export interface FiltrosConsulta {
   /** Período de entrada em dias; 0 = qualquer data. */
   periodoDias: number;
   somenteUrgentes: boolean;
+  somentePendentesDesignacao: boolean;
 }
 
 export const filtrosConsultaVazios = (): FiltrosConsulta => ({
@@ -20,6 +21,7 @@ export const filtrosConsultaVazios = (): FiltrosConsulta => ({
   tipo: '',
   periodoDias: 0,
   somenteUrgentes: false,
+  somentePendentesDesignacao: false,
 });
 
 /**
@@ -32,6 +34,7 @@ export const useCasosStore = defineStore('casos', () => {
   const carregando = ref(false);
   const casoAtual = ref<CasoAp | null>(null);
   const carregandoCaso = ref(false);
+  const patologistasElegiveis = ref<Responsavel[]>([]);
   const auditoria = ref<AuditLog[]>([]);
   const filtros = ref<FiltrosConsulta>(filtrosConsultaVazios());
   let identidadeFiltroStatusInicializado: string | null = null;
@@ -84,6 +87,19 @@ export const useCasosStore = defineStore('casos', () => {
     return caso;
   }
 
+  async function listarPatologistasElegiveis(): Promise<Responsavel[]> {
+    patologistasElegiveis.value = await casoService.listarPatologistasElegiveis();
+    return patologistasElegiveis.value;
+  }
+
+  async function designarPatologista(numeroInterno: string, patologistaLogin: string): Promise<CasoAp> {
+    const caso = await casoService.designarPatologista(numeroInterno, patologistaLogin, responsavel.value);
+    if (casoAtual.value?.numeroInterno === caso.numeroInterno) casoAtual.value = caso;
+    const indice = casos.value.findIndex((c) => c.numeroInterno === caso.numeroInterno);
+    if (indice !== -1) casos.value[indice] = caso;
+    return caso;
+  }
+
   function buscarElegiveisIhq(termo: string): Promise<CasoElegivelIhq[]> {
     return casoService.buscarElegiveisIhq(termo);
   }
@@ -104,6 +120,7 @@ export const useCasosStore = defineStore('casos', () => {
     carregando,
     casoAtual,
     carregandoCaso,
+    patologistasElegiveis,
     auditoria,
     filtros,
     inicializarFiltroStatusConsulta,
@@ -112,6 +129,8 @@ export const useCasosStore = defineStore('casos', () => {
     recarregarCasoAtual,
     cancelar,
     cancelarIhq,
+    listarPatologistasElegiveis,
+    designarPatologista,
     buscarElegiveisIhq,
     buscar,
     carregarAuditoria,

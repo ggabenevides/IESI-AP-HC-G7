@@ -143,6 +143,13 @@ class PainelController:
             "ativos": 0, "urgentes": 0, "acimaDoPrazo": 0, "concluidosHoje": 0,
             "concluidos7Dias": 0, "cancelados": 0, "devolvidos": 0,
         }
+        por_patologista_mapa: dict[str, dict[str, Any]] = {}
+        pendente_designacao = {
+            "login": None,
+            "nome": "Pendente de designação",
+            "ativos": 0,
+            "urgentes": 0,
+        }
 
         for caso in casos:
             status = caso["status"]
@@ -167,6 +174,20 @@ class PainelController:
             totais["ativos"] += 1
             if caso["urgente"]:
                 totais["urgentes"] += 1
+            patologista = caso.get("patologistaDesignado")
+            if isinstance(patologista, dict) and patologista.get("login") and patologista.get("nome"):
+                login_pat = str(patologista["login"]).strip().lower()
+                entrada_pat = por_patologista_mapa.setdefault(
+                    login_pat,
+                    {"login": login_pat, "nome": str(patologista["nome"]), "ativos": 0, "urgentes": 0},
+                )
+                entrada_pat["ativos"] += 1
+                if caso["urgente"]:
+                    entrada_pat["urgentes"] += 1
+            else:
+                pendente_designacao["ativos"] += 1
+                if caso["urgente"]:
+                    pendente_designacao["urgentes"] += 1
             acima_do_prazo = False
             for indice in indices:
                 etapa = ocorrencias[indice]["etapa"]
@@ -194,4 +215,14 @@ class PainelController:
             linhas[etapa]["tempoMaximoMinutos"] = round(max(valores))
 
         etapas = sorted(linhas.values(), key=lambda linha: _posicao(linha["etapa"]))
-        return {"geradoEm": agora.isoformat(), "totais": totais, "etapas": etapas}
+        patologistas_ordenados = sorted(
+            por_patologista_mapa.values(),
+            key=lambda item: (-item["ativos"], item["nome"].lower()),
+        )
+        por_patologista = [*patologistas_ordenados, pendente_designacao]
+        return {
+            "geradoEm": agora.isoformat(),
+            "totais": totais,
+            "etapas": etapas,
+            "porPatologista": por_patologista,
+        }

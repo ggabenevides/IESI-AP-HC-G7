@@ -162,7 +162,7 @@ def test_item_da_fila_tem_apenas_a_projecao_definida(client):
     (item,) = client.get(FILA, headers=token(client, "residente")).json()
     assert set(item) == {
         "numeroInterno", "tipoExame", "codigoSolicitacao", "nomePaciente",
-        "prontuario", "material", "urgente", "etapaAtualDesde",
+        "prontuario", "material", "urgente", "etapaAtualDesde", "patologistaDesignado",
     }
     assert item["numeroInterno"] == "HP-9001/26"
     assert item["tipoExame"] == "HP"

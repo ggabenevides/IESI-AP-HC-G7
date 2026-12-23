@@ -7,6 +7,7 @@
 import { db, definirAghuDisponivel, reiniciarDb } from '../../mocks/ap/db';
 import { aghuServiceMock } from './mock/aghuServiceMock';
 import { casoServiceMock } from './mock/casoServiceMock';
+import { catalogoServiceMock } from './mock/catalogoServiceMock';
 import { ihqServiceMock } from './mock/ihqServiceMock';
 import { macroscopiaServiceMock } from './mock/macroscopiaServiceMock';
 import { mascaraServiceMock } from './mock/mascaraServiceMock';
@@ -14,8 +15,8 @@ import { microscopiaServiceMock } from './mock/microscopiaServiceMock';
 import { naoConformidadeServiceMock } from './mock/naoConformidadeServiceMock';
 import { processamentoServiceMock } from './mock/processamentoServiceMock';
 import { copia, latencia } from './mock/util';
-import { aghuServiceHttp, auditoriaServiceHttp, casoServiceHttp, ihqServiceHttp, macroscopiaServiceHttp, mascaraServiceHttp, microscopiaServiceHttp, naoConformidadeServiceHttp, painelServiceHttp, processamentoServiceHttp } from './http';
-import type { AghuService, AuditoriaService, CasoService, IhqService, MacroscopiaService, MascaraService, MicroscopiaService, NaoConformidadeService, PainelService, ProcessamentoService } from './types';
+import { aghuServiceHttp, auditoriaServiceHttp, casoServiceHttp, catalogoServiceHttp, ihqServiceHttp, macroscopiaServiceHttp, mascaraServiceHttp, microscopiaServiceHttp, naoConformidadeServiceHttp, painelServiceHttp, processamentoServiceHttp } from './http';
+import type { AghuService, AuditoriaService, CasoService, CatalogoService, IhqService, MacroscopiaService, MascaraService, MicroscopiaService, NaoConformidadeService, PainelService, ProcessamentoService } from './types';
 
 export * from './types';
 
@@ -39,6 +40,7 @@ export const mascaraService: MascaraService = usarMockLocal ? mascaraServiceMock
 export const painelService: PainelService = painelServiceHttp;
 export const processamentoService: ProcessamentoService = usarMockLocal ? processamentoServiceMock : processamentoServiceHttp;
 export const ihqService: IhqService = usarMockLocal ? ihqServiceMock : ihqServiceHttp;
+export const catalogoService: CatalogoService = usarMockLocal ? catalogoServiceMock : catalogoServiceHttp;
 
 /**
  * Em desenvolvimento, expõe os serviços e controles do mock no console do navegador
@@ -53,6 +55,7 @@ if (usarMockLocal && typeof window !== 'undefined') {
     macroscopiaService,
     processamentoService,
     ihqService,
+    catalogoService,
     aghuDisponivel: definirAghuDisponivel,
     reiniciar: reiniciarDb,
   };

@@ -26,8 +26,9 @@ import {
   textoConsolidado,
   totaisClivagem,
 } from '../../../helpers/laudoMacroscopia';
-import { CATALOGO_COLORACOES, ETAPAS, MOTIVOS_NC_BANCADA, NOMES_COLORACOES, TIPOS_NAO_CONFORMIDADE } from '../../../constants/ap';
+import { ETAPAS, MOTIVOS_NC_BANCADA, TIPOS_NAO_CONFORMIDADE } from '../../../constants/ap';
 import { ServiceError, type MacroscopiaService } from '../types';
+import { coloracoesAtivasMock, nomesColoracoesMock } from './catalogoServiceMock';
 import { agoraIso, casoInterno, copia, latencia, montarCaso, normalizarCodigo, registrarAuditoria, registrarHistorico } from './util';
 
 export const STATUS_FORA_DA_FILA = new Set(['DEVOLVIDO', 'CANCELADO']);
@@ -68,10 +69,15 @@ export function itemFila(caso: CasoAp, ocorrencia: CasoEtapa): ItemFilaMacroscop
   };
 }
 
-/** Número interno, código de item (`-F2`, `-C1`, `-L3`) ou etiqueta AGHU (código da solicitação). */
+function temMaterialComCodigo(itens: ItemMaterial[], codigo: string): boolean {
+  return itens.some((item) => item.codigo.toUpperCase() === codigo || temMaterialComCodigo(item.filhos ?? [], codigo));
+}
+
+/** Número interno, código de item (`-F2`, `-C1`, `-L3`, `-A`) ou etiqueta AGHU (código da solicitação). */
 export function localizarCaso(codigo: string, etapa: CasoEtapa['etapa'] = 'MACROSCOPIA'): CasoAp {
   const leitura = normalizarCodigo(codigo);
-  const direto = casoInterno(leitura) ?? casoInterno(leitura.replace(/-[FCL]\d+$/, ''));
+  const porMaterial = db.casos.find((caso) => temMaterialComCodigo(caso.materiais ?? [], leitura));
+  const direto = casoInterno(leitura) ?? porMaterial ?? casoInterno(leitura.replace(/-[FCL]\d+$/, ''));
   if (direto) return direto;
   const solicitacao = leitura.split(':')[0].replace(/-\d+$/, '');
   const candidatos = [solicitacao, /^\d{9,10}$/.test(solicitacao) ? solicitacao.slice(0, -3).replace(/^0+/, '') : ''];
@@ -152,16 +158,20 @@ function sincronizarArvore(caso: CasoAp): void {
   }
 }
 
-function camposCassete(input: { quantidadeFragmentos?: number | null; fragmentosVarios?: boolean; descricao?: string | null; coloracoesEspeciais?: string[] }) {
+function camposCassete(
+  input: { quantidadeFragmentos?: number | null; fragmentosVarios?: boolean; descricao?: string | null; coloracoesEspeciais?: string[] },
+  preservadas: Set<string> = new Set(),
+) {
   const quantidade = input.quantidadeFragmentos ?? null;
   const varios = !!input.fragmentosVarios;
   if (quantidade && varios) throw new ServiceError(422, 'Informe a quantidade de fragmentos (1 a 10) ou “Vários”, não os dois.');
   if (quantidade !== null && (quantidade < 1 || quantidade > 10)) throw new ServiceError(400, "Erro de validação no campo 'quantidadeFragmentos'.");
+  const ativas = new Set(coloracoesAtivasMock().map((item) => item.codigo));
   const coloracoes: string[] = [];
   for (const bruto of input.coloracoesEspeciais ?? []) {
     const codigo = bruto.trim().toUpperCase();
     if (codigo === 'HE') throw new ServiceError(422, 'A H&E é feita em todo cassete e não precisa ser marcada.');
-    if (!NOMES_COLORACOES[codigo]) throw new ServiceError(422, `A coloração ${bruto} não está no catálogo.`);
+    if (!ativas.has(codigo) && !preservadas.has(codigo)) throw new ServiceError(422, `A coloração ${bruto} não está ativa no catálogo.`);
     if (!coloracoes.includes(codigo)) coloracoes.push(codigo);
   }
   return { quantidadeFragmentos: varios ? null : quantidade, fragmentosVarios: varios, descricao: input.descricao?.trim() || null, coloracoesEspeciais: coloracoes };
@@ -232,7 +242,8 @@ function bancada(caso: CasoAp): BancadaMacroscopia {
     editavel: ocorrencia?.status === 'EM_ANDAMENTO' && !STATUS_BLOQUEADOS[caso.status] && (!registro || registro.situacao === 'RASCUNHO'),
     cassetes: cassetesAtivos(caso.numeroInterno),
     laudos: copia(caso.laudoMacroscopico ?? []),
-    catalogoColoracoes: CATALOGO_COLORACOES.map((item) => ({ ...item })),
+    catalogoColoracoes: coloracoesAtivasMock(),
+    nomesColoracoes: nomesColoracoesMock(),
     justificativasSemCassete: Object.entries(JUSTIFICATIVAS_SEM_CASSETE).map(([codigo, rotulo]) => ({
       codigo: codigo as keyof typeof JUSTIFICATIVAS_SEM_CASSETE,
       rotulo: rotulo[0].toUpperCase() + rotulo.slice(1),
@@ -364,8 +375,20 @@ export const macroscopiaServiceMock: MacroscopiaService = {
       ]),
     ];
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
-    const clivagem = (item: DescricaoAmostraMacroscopia) => resumoClivagemAmostra(item.cassetes ?? [], item.justificativaSemCassete, NOMES_COLORACOES);
-    const laudo = input.textoLaudo.trim() || textoConsolidado(caso.numeroInterno, descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })));
+    const nomesColoracoes = nomesColoracoesMock();
+    const clivagem = (item: DescricaoAmostraMacroscopia) => resumoClivagemAmostra(item.cassetes ?? [], item.justificativaSemCassete, nomesColoracoes);
+    const laudo =
+      input.textoLaudo.trim() ||
+      textoConsolidado(
+        caso.numeroInterno,
+        descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })),
+        {
+          tipoMaterial: input.tipoMaterial,
+          pesoGramas: input.pesoGramas,
+          medidas: input.medidas,
+          sobraEmFixador: input.sobraEmFixador,
+        },
+      );
     const { registro } = gravar(input, usuario, laudo, descricoes);
     const ocorrencia = ocorrenciaAtiva(caso)!;
     const agora = agoraIso();
@@ -379,14 +402,12 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     caso.registros.push({
       etapa: 'MACROSCOPIA', titulo: 'Descrição macroscópica', texto: laudo, responsavel: usuario, registradoEm: agora,
       campos: [
-        { rotulo: 'Tipo de material', valor: registro.tipoMaterial ?? '' },
+        { rotulo: 'Tipo de material', valor: registro.tipoMaterial ?? 'Não informado' },
+        ...(registro.pesoGramas !== null ? [{ rotulo: 'Peso', valor: `${registro.pesoGramas} g` }] : []),
+        ...(registro.medidas ? [{ rotulo: 'Medidas', valor: registro.medidas }] : []),
         { rotulo: 'Sobra em fixador', valor: registro.sobraEmFixador ? 'Sim' : 'Não' },
-        { rotulo: 'Rota de processamento', valor: registro.rotaProcessamento ? ROTULOS_ROTA[registro.rotaProcessamento] : '' },
+        { rotulo: 'Rota de processamento', valor: registro.rotaProcessamento ? ROTULOS_ROTA[registro.rotaProcessamento] : 'Não informada' },
         ...(cassetes.length ? [{ rotulo: 'Clivagem', valor: totaisClivagem(cassetes) }] : []),
-        ...registro.descricoesAmostras.flatMap((item) => [
-          { rotulo: rotuloAmostra(item), valor: item.texto },
-          ...(clivagem(item) ? [{ rotulo: `Clivagem da amostra ${item.numeroAmostra}`, valor: clivagem(item)! }] : []),
-        ]),
       ],
     });
     registrarHistorico(caso, usuario, 'Macroscopia', 'MACROSCOPIA_CONCLUIDA', 'Macroscopia concluída',
@@ -417,7 +438,7 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     const cassete = cassetedaOcorrencia(caso, input.codigo, ocorrencia);
     const anterior = { ...cassete };
     const rotulo = validarRotulo(input.rotulo, cassete.codigoAmostra, cassetesAtivos(caso.numeroInterno), cassete.codigo);
-    Object.assign(cassete, { rotulo, ...camposCassete(input) });
+    Object.assign(cassete, { rotulo, ...camposCassete(input, new Set(anterior.coloracoesEspeciais)) });
     sincronizarArvore(caso);
     registrarAuditoria(usuario, 'MACROSCOPIA_CASSETE_ALTERADO', `item_material:${cassete.codigo}`, anterior, { ...cassete });
     return { cassetes: cassetesAtivos(caso.numeroInterno) };
@@ -538,6 +559,46 @@ export const macroscopiaServiceMock: MacroscopiaService = {
 /** Último registro concluído do caso (o Processamento mostra a rota definida na macro). */
 export function ultimoRegistroConcluido(numeroInterno: string): RegistroMacroscopia | undefined {
   return [...(registros.get(numeroInterno) ?? [])].reverse().find((item) => item.situacao === 'CONCLUIDO');
+}
+
+/**
+ * Ao retornar por erro do Processamento à Macroscopia: cria novo rascunho v1 copiando
+ * o último registro concluído (sem tocá-lo) e reatribui os cassetes ativos à nova ocorrência.
+ */
+export function prepararRetornoErroMacroscopiaMock(
+  numeroInterno: string,
+  novaSequenciaOcorrencia: number,
+  usuario: Responsavel,
+): void {
+  const ultimo = ultimoRegistroConcluido(numeroInterno);
+  if (ultimo) {
+    const agora = agoraIso();
+    const rascunho: RegistroMacroscopia = {
+      id: proximoRegistroId++,
+      casoNumero: numeroInterno,
+      casoEtapaId: novaSequenciaOcorrencia,
+      situacao: 'RASCUNHO',
+      versao: 1,
+      tipoMaterial: ultimo.tipoMaterial,
+      descricoesAmostras: ultimo.descricoesAmostras.map(({ cassetes: _cassetes, ...amostra }) => copia(amostra)),
+      descricaoMacroscopica: ultimo.descricaoMacroscopica,
+      sobraEmFixador: ultimo.sobraEmFixador,
+      pesoGramas: ultimo.pesoGramas,
+      medidas: ultimo.medidas,
+      rotaProcessamento: ultimo.rotaProcessamento,
+      responsavel: copia(ultimo.responsavel ?? usuario),
+      criadoEm: agora,
+      atualizadoEm: agora,
+      registradoEm: null,
+    };
+    const lista = registros.get(numeroInterno) ?? [];
+    registros.set(numeroInterno, [...lista, rascunho]);
+  }
+  for (const cassete of cassetesPorCaso.get(numeroInterno) ?? []) {
+    if (!cassete.removidoEm) {
+      cassete.ocorrenciaMacroscopiaId = novaSequenciaOcorrencia;
+    }
+  }
 }
 
 /** A vigente é a única versão não substituída. */

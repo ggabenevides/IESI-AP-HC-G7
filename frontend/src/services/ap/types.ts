@@ -6,6 +6,9 @@
  */
 import type {
   AlterarCasseteInput,
+  AnticorpoCatalogoItem,
+  AnticorpoInput,
+  AtualizarColoracaoEspecialInput,
   AtualizarRodadaIhqInput,
   AuditLog,
   BancadaIhq,
@@ -14,13 +17,18 @@ import type {
   CasoAp,
   CasoElegivelIhq,
   ClivagemMacroscopia,
+  ColoracaoEspecialInput,
+  ColoracaoEspecialItem,
   ConcluirExameIhqInput,
   ConcluirMacroscopiaInput,
+  ConcluirProcessamentoInput,
   ConcluirRodadaIhqInput,
   ConfirmarEntradaInput,
+  CriarRodadaExternaIhqInput,
   CriarRodadaIhqInput,
   DevolucaoDetalhada,
   ExameIhq,
+  FiltrosCatalogo,
   FiltrosFilaIhq,
   CorrecaoLaudoInput,
   ItemFilaIhq,
@@ -28,7 +36,9 @@ import type {
   MascaraInput,
   MascaraTexto,
   LaudoMacroscopicoVersoes,
+  NaoConformidadeIhqInput,
   NaoConformidadeMacroscopiaInput,
+  NaoConformidadeProcessamentoInput,
   LaminasProcessamento,
   ItemFilaMicroscopia,
   ParecerCaso,
@@ -37,6 +47,7 @@ import type {
   NovaLaminaInput,
   NovoCasseteInput,
   RegistrarNaoConformidadeInput,
+  RegistrarRetornoExternoIhqInput,
   RegistroMacroscopia,
   RegistroMacroscopiaInput,
   Responsavel,
@@ -44,8 +55,12 @@ import type {
   ResultadoChegadaIhq,
   ResultadoChegadaMacroscopia,
   ResultadoConclusaoIhq,
+  ResultadoNaoConformidadeIhq,
   ResultadoNaoConformidadeMacroscopia,
+  ResultadoNaoConformidadeProcessamento,
+  ResultadoRetornoExternoIhq,
   ResultadoRodadaIhq,
+  SalvarBancadaProcessamentoInput,
   SituacaoDevolucao,
   SituacaoFilaMacroscopia,
   SolicitacaoAghu,
@@ -101,6 +116,8 @@ export interface CasoService {
   cancelar(numeroInterno: string, motivo: string, usuario: Responsavel): Promise<CasoAp>;
   cancelarIhq(codigoInternoIhq: string, motivo: string, usuario: Responsavel): Promise<CasoAp>;
   registrarAcionamentoPlantao(numeroInterno: string, usuario: Responsavel): Promise<CasoAp>;
+  listarPatologistasElegiveis(): Promise<Responsavel[]>;
+  designarPatologista(numeroInterno: string, patologistaLogin: string, usuario: Responsavel): Promise<CasoAp>;
   /**
    * Busca casos cadastrados por número interno, código da solicitação AGHU, prontuário ou nome do paciente
    * (por trecho, sem diferenciar maiúsculas/minúsculas e acentos).
@@ -152,16 +169,23 @@ export interface ProcessamentoService {
   listarFila(situacao?: SituacaoFilaMacroscopia): Promise<ItemFilaMacroscopia[]>;
   /** Assume o caso pelo número interno, pelo código do cassete ou pela etiqueta AGHU. */
   registrarChegada(codigo: string, usuario: Responsavel): Promise<ResultadoChegadaMacroscopia>;
-  /** Caso, dados da macro, cassetes e lâminas. */
+  /** Caso, dados da macro, rota/observações, cassetes e lâminas. */
   obterBancada(numeroInterno: string): Promise<BancadaProcessamento>;
+  /** Salva/confirma rota e observações técnicas na bancada. */
+  salvarBancada(input: SalvarBancadaProcessamentoInput, usuario: Responsavel): Promise<BancadaProcessamento>;
   /** Uma H&E e uma lâmina por coloração especial para cada cassete ainda sem lâmina. */
   gerarLaminasSugeridas(numeroInterno: string, usuario: Responsavel): Promise<LaminasProcessamento>;
   /** Lâmina avulsa sob o cassete (nova lâmina ou coloração a mais). */
   criarLamina(input: NovaLaminaInput, usuario: Responsavel): Promise<LaminasProcessamento>;
   /** Remoção lógica antes da conclusão. */
   removerLamina(numeroInterno: string, codigo: string, usuario: Responsavel): Promise<LaminasProcessamento>;
-  /** Exige lâmina em todo cassete e encaminha à Microscopia; lança 422 com as pendências. */
-  concluir(numeroInterno: string, usuario: Responsavel): Promise<BancadaProcessamento>;
+  /** Exige lâmina em todo cassete e rota efetiva, encaminhando à Microscopia; lança 422 com as pendências. */
+  concluir(input: ConcluirProcessamentoInput | string, usuario: Responsavel): Promise<BancadaProcessamento>;
+  /** Registra não conformidade no Processamento: retorno por erro à Macroscopia ou rejeição do exame. */
+  registrarNaoConformidade(
+    input: NaoConformidadeProcessamentoInput,
+    usuario: Responsavel,
+  ): Promise<ResultadoNaoConformidadeProcessamento>;
 }
 
 /** Cadastro de máscaras de texto (coordenação) e consulta das ativas pela bancada. */
@@ -201,15 +225,46 @@ export interface IhqService {
   obterBancada(codigoInternoIhq: string): Promise<BancadaIhq>;
   /** Cria rodada interna `EM_EXECUCAO` sob o mesmo código `IH-XXXX/AA`. */
   criarRodada(input: CriarRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
+  /** Envia rodada terceirizada `AGUARDANDO_RESULTADO` (sem exigir seleção de laboratório). */
+  criarRodadaExterna(input: CriarRodadaExternaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
+  /** Registra retorno externo com PDF validado e conclui a rodada externa. */
+  registrarRetornoExterno(
+    input: RegistrarRetornoExternoIhqInput,
+    usuario: Responsavel,
+  ): Promise<ResultadoRetornoExternoIhq>;
+  /** Baixa um documento clínico autenticado (`/api/ap/documentos/{id}/download`) como Blob. */
+  baixarDocumento(documentoId: number): Promise<Blob>;
   /** Edita rodada interna `EM_EXECUCAO`, com remoção lógica de anticorpos. */
   atualizarRodada(input: AtualizarRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
   /** Fecha rodada interna exigindo >= 1 anticorpo EXECUTADO e nenhum pendente. */
   concluirRodada(input: ConcluirRodadaIhqInput, usuario: Responsavel): Promise<ResultadoRodadaIhq>;
   /** Conclui tecnicamente a IHQ -> RETORNADA_MICROSCOPIA sem alterar o HP. */
   concluirExame(input: ConcluirExameIhqInput, usuario: Responsavel): Promise<ResultadoConclusaoIhq>;
+  /** Rejeita/interrompe apenas `IH-XXXX/26` na bancada sem alterar o HP de origem. */
+  registrarNaoConformidade(
+    input: NaoConformidadeIhqInput,
+    usuario: Responsavel,
+  ): Promise<ResultadoNaoConformidadeIhq>;
 }
 
 /** Painel da Coordenação (somente leitura, sem dados identificáveis do paciente). */
 export interface PainelService {
   obterResumo(): Promise<ResumoPainel>;
+}
+
+/** Gestão de catálogos técnicos vivos: Anticorpos (IHQ) e Colorações Especiais. */
+export interface CatalogoService {
+  listarAnticorpos(filtros?: FiltrosCatalogo): Promise<AnticorpoCatalogoItem[]>;
+  criarAnticorpo(input: AnticorpoInput, usuario: Responsavel): Promise<AnticorpoCatalogoItem>;
+  atualizarAnticorpo(id: number, input: AnticorpoInput, usuario: Responsavel): Promise<AnticorpoCatalogoItem>;
+  alterarSituacaoAnticorpo(id: number, ativo: boolean, usuario: Responsavel): Promise<AnticorpoCatalogoItem>;
+  listarColoracoes(filtros?: FiltrosCatalogo): Promise<ColoracaoEspecialItem[]>;
+  listarColoracoesAtivas(): Promise<ColoracaoEspecialItem[]>;
+  criarColoracao(input: ColoracaoEspecialInput, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
+  atualizarColoracao(
+    id: number,
+    input: AtualizarColoracaoEspecialInput,
+    usuario: Responsavel,
+  ): Promise<ColoracaoEspecialItem>;
+  alterarSituacaoColoracao(id: number, ativo: boolean, usuario: Responsavel): Promise<ColoracaoEspecialItem>;
 }
