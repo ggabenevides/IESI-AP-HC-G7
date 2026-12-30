@@ -457,6 +457,8 @@ Armazena uma execução/versão de macroscopia. A tabela é separada de `caso_ap
 
 Os cassetes/blocos produzidos na macroscopia são registrados em `item_material` como itens-filhos da amostra correspondente. A relação evita duplicar a árvore de materiais em campos textuais.
 
+No Processamento, a conferência do cassete recebido e o aviso de cassete não recebido (PT-0013) ficam no próprio item, como `conferencia` e `falta`. Cada registro guarda a ocorrência do Processamento a que pertence e só vale nessa passagem.
+
 A macroscopia também pode gerar um registro diagnóstico/documental em `registro_diagnostico` com tipo `LAUDO_MACROSCOPICO`.
 
 ---

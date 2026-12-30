@@ -75,11 +75,18 @@ As telas abaixo atendem UC010 (Registrar macroscopia) e UC011 (Gerar e versionar
   - `GET /api/ap/processamento/fila` e `POST /api/ap/processamento/chegadas`;
   - `GET /api/ap/processamento/bancada?numero=`;
   - `POST /api/ap/processamento/laminas/sugeridas`, `POST /api/ap/processamento/laminas` e `DELETE /api/ap/processamento/laminas?numero=&codigo=`;
+  - `POST /api/ap/processamento/conferencias`, `DELETE /api/ap/processamento/conferencias?numero=&codigo=` e `POST /api/ap/processamento/conferencias/falta` (PT-0013);
   - `POST /api/ap/processamento/conclusao`.
 - **Conteúdo:**
   - card “Da macroscopia”, com rota, sobra em fixador e clivagem;
-  - lâminas por cassete, com rótulo `A.1` e coloração. “Gerar lâminas sugeridas” cria a H&E e as colorações especiais marcadas na clivagem. É possível acrescentar e remover lâminas;
-  - “Concluir e encaminhar à Microscopia” exige ao menos uma lâmina por cassete; sem cassetes registrados na macro, a tela avisa e o botão fica desabilitado.
+  - conferência dos cassetes recebidos (PT-0013):
+    - campo “Ler código do cassete”, “Conferir todos” e “Conferir” em cada cassete;
+    - os cassetes aparecem agrupados por amostra, com o estado Conferido, Aguardando conferência ou Não recebido · Macroscopia avisada;
+    - “Avisar falta à Macroscopia” abre um modal com observação opcional. O aviso vai para o histórico do caso, sem rejeitar o exame nem reabrir a Macroscopia;
+    - “Desfazer conferência” só aparece enquanto o cassete não tem lâmina;
+    - ler o código de um cassete na chegada assume o caso e já confere aquele cassete;
+  - lâminas por cassete, com rótulo `A.1` e coloração, só em cassete conferido. “Gerar lâminas sugeridas” cria a H&E e as colorações especiais marcadas na clivagem para os cassetes conferidos ainda sem lâmina. É possível acrescentar e remover lâminas;
+  - “Concluir e encaminhar à Microscopia” exige que todo cassete esteja conferido e tenha ao menos uma lâmina; sem cassetes registrados na macro, a tela avisa e o botão fica desabilitado.
 
 ### 4.5 Máscaras de texto (`MascarasTexto.vue`, rota `/configuracoes/mascaras`)
 
