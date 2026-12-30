@@ -286,12 +286,13 @@
                 <li
                   v-for="item in rascunhos[rodadaAtiva.id].anticorpos"
                   :key="item.anticorpoId"
-                  class="flex flex-col gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 sm:flex-row sm:items-center"
+                  class="grid grid-cols-[1fr_auto] items-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 sm:flex sm:flex-row"
                 >
+                  <!-- No celular: nome e "remover" na 1ª linha; status e nota abaixo, na largura toda. -->
                   <div class="min-w-28">
                     <span class="font-bold text-gray-900">{{ item.nome }}</span>
                   </div>
-                  <div class="sm:w-40">
+                  <div class="col-span-2 sm:w-40">
                     <SelectBusca
                       :id="`ihq-status-anticorpo-${rodadaAtiva.id}-${item.anticorpoId}`"
                       v-model="item.status"
@@ -304,12 +305,12 @@
                     v-model="item.observacaoTecnica"
                     type="text"
                     :aria-label="`Nota técnica para ${item.nome}`"
-                    class="form-control flex-1"
+                    class="form-control col-span-2 flex-1"
                     placeholder="Nota técnica (ex.: controle adequado, tecido escasso)"
                   />
                   <button
                     type="button"
-                    class="focus-ring inline-flex items-center justify-center rounded-md p-2 text-gray-500 hover:bg-gray-200 hover:text-paper-danger-strong"
+                    class="focus-ring col-start-2 row-start-1 inline-flex items-center justify-center rounded-md p-2 text-gray-500 hover:bg-gray-200 hover:text-paper-danger-strong"
                     :aria-label="`Remover ${item.nome}`"
                     :disabled="rascunhos[rodadaAtiva.id].anticorpos.length <= 1 || ocupado !== null"
                     @click="removerAnticorpoRascunho(rodadaAtiva!.id, item.anticorpoId)"

@@ -4,7 +4,8 @@
       <h2 class="text-2xl font-bold text-gray-800">{{ caso.numeroInterno }}</h2>
       <Badge v-if="caso.urgente" variant="danger">URGENTE</Badge>
       <Badge :variant="STATUS_CASO[caso.status]?.variante ?? 'info'">{{ STATUS_CASO[caso.status]?.rotulo ?? caso.status }}</Badge>
-      <div class="ml-auto flex flex-wrap items-center gap-3">
+      <!-- No celular as ações ocupam a linha inteira, alinhadas à esquerda; a partir de sm, à direita. -->
+      <div class="flex w-full flex-wrap items-center gap-3 sm:ml-auto sm:w-auto">
         <router-link :to="rotaDoCaso(caso.numeroInterno)" class="text-sm font-bold text-paper-primary-strong hover:underline">
           Ver detalhe do caso
         </router-link>
