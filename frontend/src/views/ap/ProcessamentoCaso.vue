@@ -119,16 +119,18 @@
             <h3 class="text-lg font-bold text-gray-800">Cassetes e lâminas *</h3>
             <span class="text-sm text-gray-500" aria-live="polite">{{ totais }}</span>
           </div>
-          <div class="ml-auto flex flex-wrap items-center gap-2">
+          <!-- No celular as ações ocupam a largura do cartão (lado a lado só se o texto couber inteiro); a partir de sm, à direita do título. -->
+          <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
             <Button
               v-if="laminasImprimiveis.length > 0"
               size="sm"
               variant="secondary"
+              class="flex-auto sm:flex-none"
               @click="abrirEtiquetasLaminas()"
             >
               <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir tudo
             </Button>
-            <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary"
+            <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary" class="flex-auto sm:flex-none"
                     :loading="ocupado === 'sugeridas'" :disabled="ocupado !== null || !conferidos.length" @click="gerarSugeridas">
               Gerar lâminas sugeridas
             </Button>
@@ -243,8 +245,9 @@
 
       <Alert v-if="erroAcao" variant="danger">{{ erroAcao }}</Alert>
 
+      <!-- No celular o botão ocupa a largura do conteúdo; a partir de sm, só a do texto, à direita. -->
       <div v-if="bancada.editavel" class="flex justify-end">
-        <Button v-if="authStore.hasPermission('processamento:concluir')" :loading="ocupado === 'conclusao'"
+        <Button v-if="authStore.hasPermission('processamento:concluir')" class="w-full sm:w-auto" :loading="ocupado === 'conclusao'"
                 :disabled="!bancada.cassetes.length" @click="concluir">
           Concluir e encaminhar à Microscopia
         </Button>
