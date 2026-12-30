@@ -355,7 +355,7 @@ class ProcessamentoController(EtapaSetorController):
             (
                 f"Gere ao menos uma lâmina do cassete {cassete['rotulo']}."
                 if cassete["conferencia"]
-                else f"Confira o cassete {cassete['rotulo']} (ou aguarde a chegada, se a falta foi avisada)."
+                else f"Confira o cassete {cassete['rotulo']} (ou aguarde a chegada dele, se a falta foi avisada)."
             )
             for cassete in self._situacao_cassetes(cassetes, laminas, ocorrencia["id"])
             if not any(item["codigoCassete"] == cassete["codigo"] for item in laminas)

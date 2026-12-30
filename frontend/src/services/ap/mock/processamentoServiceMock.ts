@@ -337,7 +337,7 @@ export const processamentoServiceMock: ProcessamentoService = {
       .filter((cassete) => !laminas.some((item) => item.codigoCassete === cassete.codigo))
       .map((cassete) => cassete.conferencia
         ? `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`
-        : `Confira o cassete ${cassete.rotulo} (ou aguarde a chegada, se a falta foi avisada).`);
+        : `Confira o cassete ${cassete.rotulo} (ou aguarde a chegada dele, se a falta foi avisada).`);
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
     const rotaMacro = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento ?? null;
     const salvo = dadosBancadaPorCaso.get(caso.numeroInterno);

@@ -269,7 +269,7 @@
         </form>
         <template #footer>
           <Button variant="secondary" :disabled="ocupado === 'falta'" @click="casseteFalta = null">Voltar</Button>
-          <Button type="submit" form="form-falta-cassete" variant="warning" :loading="ocupado === 'falta'">Avisar a Macroscopia</Button>
+          <Button type="submit" form="form-falta-cassete" variant="warning" :loading="ocupado === 'falta'">Avisar à Macroscopia</Button>
         </template>
       </Modal>
 
@@ -549,7 +549,7 @@ async function concluir(): Promise<void> {
     erroAcao.value = semLamina
       .map((cassete) => cassete.conferencia
         ? `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`
-        : `Confira o cassete ${cassete.rotulo} (ou aguarde a chegada, se a falta foi avisada).`)
+        : `Confira o cassete ${cassete.rotulo} (ou aguarde a chegada dele, se a falta foi avisada).`)
       .join(' ');
     return;
   }
