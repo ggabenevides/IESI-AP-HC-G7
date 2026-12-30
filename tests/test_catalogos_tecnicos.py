@@ -20,6 +20,7 @@ from tests.test_processamento_api import CHEGADA as PROC_CHEGADA
 from tests.test_processamento_api import CONCLUIR as PROC_CONCLUIR
 from tests.test_processamento_api import LAMINAS as PROC_LAMINAS
 from tests.test_processamento_api import SUGERIDAS as PROC_SUGERIDAS
+from tests.test_processamento_api import conferir_todos
 from tests.test_reception_api import token
 
 
@@ -618,6 +619,7 @@ def test_coloracao_customizada_uso_imediato_e_preservacao_historica_macro_e_proc
     assert (
         client.post(PROC_CHEGADA, headers=headers_proc, json={"codigo": numero}).status_code == 200
     )
+    conferir_todos(client, numero)
     bancada_proc = client.get(
         PROC_BANCADA, headers=headers_proc, params={"numero": numero}
     ).json()
@@ -708,6 +710,7 @@ def test_codigo_coloracao_imutavel_no_put_preserva_laminas_ja_gravadas(client):
     assert (
         client.post(PROC_CHEGADA, headers=headers_proc, json={"codigo": numero}).status_code == 200
     )
+    conferir_todos(client, numero)
     cassete_a = client.get(
         PROC_BANCADA, headers=headers_proc, params={"numero": numero}
     ).json()["cassetes"][0]

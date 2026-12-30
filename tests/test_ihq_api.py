@@ -1339,6 +1339,14 @@ def test_fluxo_ponta_a_ponta_hp_e_ihq_na_mesma_solicitacao_em_paralelo(client):
     )
     assert (
         client.post(
+            "/api/ap/processamento/conferencias",
+            headers=cab_proc,
+            json={"numeroInterno": numero_hp},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
             "/api/ap/processamento/laminas/sugeridas",
             headers=cab_proc,
             json={"numeroInterno": numero_hp},

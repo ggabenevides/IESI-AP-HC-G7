@@ -12,6 +12,7 @@ BANCADA = "/api/ap/processamento/bancada"
 LAMINAS = "/api/ap/processamento/laminas"
 SUGERIDAS = "/api/ap/processamento/laminas/sugeridas"
 CONCLUIR = "/api/ap/processamento/conclusao"
+CONFERENCIAS = "/api/ap/processamento/conferencias"
 
 
 def no_processamento(client, solicitacao_id: str = "7712340:HP") -> str:
@@ -30,10 +31,20 @@ def no_processamento(client, solicitacao_id: str = "7712340:HP") -> str:
     return numero
 
 
-def assumido(client, solicitacao_id: str = "7712340:HP") -> str:
+def conferir_todos(client, numero: str) -> dict:
+    """PT-0013: "Conferir todos" na bancada, antes de gerar as lâminas."""
+    resposta = client.post(CONFERENCIAS, headers=token(client, "processamento"), json={"numeroInterno": numero})
+    assert resposta.status_code == 200, resposta.text
+    return resposta.json()
+
+
+def assumido(client, solicitacao_id: str = "7712340:HP", conferir: bool = True) -> str:
+    """Caso assumido na bancada; por padrão, com todos os cassetes já conferidos."""
     numero = no_processamento(client, solicitacao_id)
     resposta = client.post(CHEGADA, headers=token(client, "processamento"), json={"codigo": numero})
     assert resposta.status_code == 200, resposta.text
+    if conferir:
+        conferir_todos(client, numero)
     return numero
 
 
@@ -265,6 +276,8 @@ def test_bloco_legado_da_demo_aparece_na_bancada_e_conclui(demo_client):
     corpo = demo_client.get(BANCADA, headers=cabecalho, params={"numero": "HP-0008/26"}).json()
     [cassete] = corpo["cassetes"]
     assert cassete["rotulo"] == "A" and cassete["coloracoesEspeciais"] == [] and cassete["fragmentosVarios"] is False
+    conferido = conferir_todos(demo_client, "HP-0008/26")
+    assert conferido["conferidosAgora"] == ["A"] and conferido["cassetes"][0]["rotulo"] == "A"
     sugeridas = demo_client.post(SUGERIDAS, headers=cabecalho, json={"numeroInterno": "HP-0008/26"})
     assert sugeridas.status_code == 200, sugeridas.text
     assert rotulos(sugeridas.json()["laminas"]) == [("A.1", "HE")]

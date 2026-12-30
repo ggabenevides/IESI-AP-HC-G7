@@ -20,6 +20,7 @@ CHEGADA_PROC = "/api/ap/processamento/chegadas"
 BANCADA_PROC = "/api/ap/processamento/bancada"
 SUGERIDAS = "/api/ap/processamento/laminas/sugeridas"
 CONCLUIR_PROC = "/api/ap/processamento/conclusao"
+CONFERENCIAS_PROC = "/api/ap/processamento/conferencias"
 NC = "/api/ap/macroscopia/nao-conformidades"
 VERSOES = "/api/ap/macroscopia/laudo/versoes"
 
@@ -62,6 +63,8 @@ def processamento_completo(client, numero: str, leitura: str) -> dict:
     cabecalho = token(client, "processamento")
     chegada = client.post(CHEGADA_PROC, headers=cabecalho, json={"codigo": leitura})
     assert chegada.status_code == 200, chegada.text
+    conferencia = client.post(CONFERENCIAS_PROC, headers=cabecalho, json={"numeroInterno": numero})
+    assert conferencia.status_code == 200, conferencia.text
     sugeridas = client.post(SUGERIDAS, headers=cabecalho, json={"numeroInterno": numero})
     assert sugeridas.status_code == 200, sugeridas.text
     resposta = client.post(CONCLUIR_PROC, headers=cabecalho, json={"numeroInterno": numero})
