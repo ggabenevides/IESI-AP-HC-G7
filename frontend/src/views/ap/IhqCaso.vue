@@ -419,8 +419,10 @@
               </div>
 
               <div class="flex justify-end">
+                <!-- No celular o botão ocupa a largura dos campos; a partir de sm, só a do texto. -->
                 <Button
                   type="submit"
+                  class="w-full sm:w-auto"
                   :loading="ocupado === `retorno-${rodadaAtiva.id}`"
                   :disabled="ocupado !== null"
                 >
