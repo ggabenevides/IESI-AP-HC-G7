@@ -459,6 +459,20 @@ Os cassetes/blocos produzidos na macroscopia são registrados em `item_material`
 
 A macroscopia também pode gerar um registro diagnóstico/documental em `registro_diagnostico` com tipo `LAUDO_MACROSCOPICO`.
 
+#### Tabela `recebimento_amostra` (`ap_recebimentos_amostra`, M18)
+
+Recebimento de cada amostra na Macroscopia quando o caso é dividido entre pessoas (visita do HC de 23/12). Sem linhas, o caso foi recebido inteiro ou ainda não chegou.
+
+| Campo | Tipo | Obrigatório | Chave/Regra | Descrição |
+|---|---|---:|---|---|
+| `id` | INTEGER | Sim | PK | Identificador. |
+| `caso_numero` | VARCHAR(40) | Sim | FK → `caso_ap` | Caso. |
+| `caso_etapa_id` | INTEGER | Sim | FK → `caso_etapa.id`; único com `codigo_amostra` | Ocorrência da Macroscopia; a unicidade barra a segunda pessoa. |
+| `codigo_amostra` | VARCHAR(80) | Sim | Código do item `AMOSTRA` | Amostra recebida. |
+| `recebida_por` | TEXT (JSON) | Sim | `{login, nome}` do token | Quem recebeu e responde pela amostra. |
+| `recebida_em` | VARCHAR(40) | Sim | ISO 8601 | Hora do recebimento. |
+| `concluida_por` / `concluida_em` | TEXT (JSON) / VARCHAR(40) | Não | — | Conclusão das amostras da pessoa. |
+
 ---
 
 ### 2.6. Processamento técnico e citologia
