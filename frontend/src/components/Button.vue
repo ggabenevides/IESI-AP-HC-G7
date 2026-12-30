@@ -19,7 +19,8 @@
       <span v-if="loading" class="absolute inset-0 flex items-center justify-center">
         <Spinner :class="spinnerSizeClass" />
       </span>
-      <span :class="{ 'opacity-0': loading }" class="inline-flex items-center">
+      <!-- Ícone posto direto no slot não encolhe quando o rótulo quebra linha. -->
+      <span :class="{ 'opacity-0': loading }" class="inline-flex items-center [&>svg]:shrink-0">
         <slot></slot>
       </span>
     </template>
@@ -76,8 +77,11 @@ const baseClass =
   'focus-ring relative inline-flex items-center justify-center rounded font-bold select-none ' +
   'transition duration-150 ease-in-out enabled:active:scale-[0.97]';
 
+// Altura mínima (não fixa): em telas estreitas o rótulo pode quebrar linha sem vazar do fundo.
 const sizeClass = computed(() =>
-  props.size === 'sm' ? 'h-8 px-3 text-sm' : 'h-10 px-4 text-base',
+  props.size === 'sm'
+    ? 'min-h-8 px-3 py-1 text-sm leading-tight text-center'
+    : 'min-h-10 px-4 py-1.5 text-base leading-tight text-center',
 );
 
 const iconGapClass = computed(() => (props.size === 'sm' ? 'mr-1.5' : 'mr-2'));
