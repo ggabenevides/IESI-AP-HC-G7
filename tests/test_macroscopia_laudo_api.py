@@ -16,7 +16,9 @@ def laudos(client, numero: str) -> list[dict]:
 
 
 def corrigir(client, numero: str, usuario: str = "residente", **extra):
-    corpo = {"numeroInterno": numero, "texto": "Texto corrigido.", "motivo": "Medida trocada", "versaoVigente": 1, **extra}
+    """Corrige o texto da amostra 2 (item `numero`); `codigoAmostra=None` corrige o texto único do caso."""
+    corpo = {"numeroInterno": numero, "texto": "Texto corrigido.", "motivo": "Medida trocada", "versaoVigente": 1,
+             "codigoAmostra": numero, **extra}
     return client.post(VERSOES, headers=token(client, usuario), json=corpo)
 
 
@@ -32,14 +34,20 @@ def test_conclusao_grava_versao_1_e_bancada_expoe_o_laudo(client):
 def test_correcao_cria_nova_versao_e_preserva_a_anterior(client):
     numero = no_processamento(client)
     original = laudos(client, numero)[0]
-    resposta = corrigir(client, numero, texto=original["texto"] + "\nPeso: 2 g.")
+    amostra_2, amostra_3 = original["textosAmostras"]
+    resposta = corrigir(client, numero, texto=amostra_2["texto"] + "\nPeso: 2 g.")
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["vigente"]["versao"] == 2
 
     v1, v2 = laudos(client, numero)
     assert v1 == {**original, "status": "SUBSTITUIDO"}
     assert v2["status"] == "CONCLUIDO" and v2["versaoAnteriorId"] == v1["id"]
-    assert v2["motivoCorrecao"] == "Medida trocada" and v2["autor"]["login"] == "residente"
+    assert v2["motivoCorrecao"] == "Amostra 2: Medida trocada" and v2["autor"]["login"] == "residente"
+    # M17: só a amostra corrigida sobe de versão; o texto do caso é refeito com ela.
+    corrigida, intacta = v2["textosAmostras"]
+    assert corrigida["versao"] == 2 and corrigida["texto"].endswith("Peso: 2 g.")
+    assert intacta == amostra_3
+    assert "Peso: 2 g." in v2["texto"] and amostra_3["texto"] in v2["texto"]
 
     caso = client.get(f"/api/ap/casos/{numero}", headers=token(client, "residente")).json()
     [registro] = [item for item in caso["registros"] if item["etapa"] == "MACROSCOPIA"]
@@ -57,7 +65,7 @@ def test_tecnico_e_staff_tambem_corrigem(client, usuario):
 
 def test_validacoes_da_correcao(client):
     numero = no_processamento(client)
-    texto = laudos(client, numero)[0]["texto"]
+    texto = laudos(client, numero)[0]["textosAmostras"][0]["texto"]
     assert corrigir(client, numero, motivo="  ").status_code == 422
     assert corrigir(client, numero, texto=texto).status_code == 422
     assert corrigir(client, numero, usuario="recepcionista").status_code == 403
@@ -65,6 +73,10 @@ def test_validacoes_da_correcao(client):
     # Versão lida desatualizada: outro usuário já corrigiu.
     assert corrigir(client, numero, texto="Outra correção.").status_code == 409
     assert len(laudos(client, numero)) == 2
+    # A amostra 3 continua na versão 1 e pode ser corrigida sem esperar a 2.
+    assert corrigir(client, numero, codigoAmostra=f"{numero}-F2", texto="Outra correção.").status_code == 200
+    assert corrigir(client, numero, codigoAmostra=None).status_code == 422  # precisa escolher a amostra
+    assert corrigir(client, numero, codigoAmostra="HP-9999/99").status_code == 422
 
 
 def test_caso_sem_laudo_nao_aceita_correcao(client):
@@ -104,6 +116,11 @@ def test_nova_macroscopia_apos_revisao_da_peca_gera_nova_versao(client):
     assert v1["status"] == "SUBSTITUIDO" and v2["versaoAnteriorId"] == v1["id"]
     assert v2["texto"] == "Revisão: margem pintada com nanquim." and "revisão da peça" in v2["motivoCorrecao"]
     assert v2["registroMacroscopiaId"] != v1["registroMacroscopiaId"]
+    # Cliente anterior ao M17 (texto único): o laudo fica no formato anterior e é corrigido inteiro.
+    assert v2["textosAmostras"] is None
+    por_amostra = corrigir(client, numero, versaoVigente=2)
+    assert por_amostra.status_code == 422 and "formato anterior" in por_amostra.json()["detail"]
+    assert corrigir(client, numero, versaoVigente=2, codigoAmostra=None).status_code == 200
 
 
 def test_banco_de_desenvolvimento_recebe_versao_1_dos_registros_concluidos(client):

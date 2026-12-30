@@ -94,14 +94,15 @@ def test_fluxo_feliz_hp_urgente_da_recepcao_a_fila_da_microscopia(client):
     descricoes = formulario(numero)["descricoesAmostras"]
     descricoes[0].update({"texto": "Fragmento de pele medindo 1,0 x 0,5 cm.", "mascaraTextoId": mascara.json()["id"]})
 
-    # RF014/RF016: a conclusão grava o laudo com o número interno no topo, pronto para copiar.
+    # RF014/RF016 e M17: um texto por amostra, para colar no campo dela no AGHU; o texto do caso
+    # junta todos, com o número interno no topo.
     concluida = macroscopia_completa(client, numero, descricoesAmostras=descricoes)
     laudo = concluida["registro"]["descricaoMacroscopica"]
-    assert (
-        laudo.startswith(f"{numero}\n\nMaterial: Pele.\nSobra em fixador: Não.\n\nAmostra 2")
-        and "1,0 x 0,5 cm" in laudo
-        and "{{" not in laudo
-    )
+    assert laudo.startswith(f"{numero}\n\nAmostra 2") and "1,0 x 0,5 cm" in laudo and "{{" not in laudo
+    textos = concluida["laudos"][-1]["textosAmostras"]
+    assert [item["numeroAmostra"] for item in textos] == ["2", "3"]
+    assert textos[0]["texto"].startswith("Material: Pele.\nFragmento de pele medindo 1,0 x 0,5 cm.")
+    assert numero not in textos[0]["texto"]
     assert concluida["caso"]["status"] == "EM_PROCESSAMENTO"
 
     # RF010: sai da fila da macro e entra no topo da fila do Processamento.
@@ -156,8 +157,8 @@ def test_correcao_do_laudo_na_microscopia_nao_move_o_caso(client):
     antes = ocorrencias(client, numero)
 
     resposta = client.post(VERSOES, headers=token(client, "patologista"), json={
-        "numeroInterno": numero, "texto": f"{numero}\n\nTexto corrigido pelo staff.", "motivo": "Medida trocada",
-        "versaoVigente": 1,
+        "numeroInterno": numero, "texto": "Texto corrigido pelo staff.", "motivo": "Medida trocada",
+        "versaoVigente": 1, "codigoAmostra": numero,
     })
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["vigente"]["versao"] == 2

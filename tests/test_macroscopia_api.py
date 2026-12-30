@@ -415,9 +415,10 @@ def test_conclusao_grava_laudo_encaminha_ao_processamento_e_audita(client):
     assert resposta.status_code == 200, resposta.text
     corpo = resposta.json()
     laudo = corpo["registro"]["descricaoMacroscopica"]
+    # M17: o texto do caso junta o texto de cada amostra, na ordem do AGHU.
     assert laudo.startswith(
-        f"{numero}\n\nMaterial: Pele.\nPeso: 12 g · Medidas: 2,0 x 1,0 x 0,5 cm.\nSobra em fixador: Não.\n\nAmostra 2"
-    )
+        f"{numero}\n\nAmostra 2 ("
+    ) and "Material: Pele.\nMedidas: 2,0 x 1,0 x 0,5 cm · Peso: 12 g.\nFragmento elipsoide" in laudo
     assert "Fragmento elipsoide" in laudo and "Amostra 3" in laudo
     assert corpo["registro"]["situacao"] == "CONCLUIDO" and corpo["editavel"] is False
     assert corpo["caso"]["etapaAtual"] == "PROCESSAMENTO" and corpo["caso"]["status"] == "EM_PROCESSAMENTO"
@@ -431,8 +432,8 @@ def test_conclusao_grava_laudo_encaminha_ao_processamento_e_audita(client):
     rotulos_campos = [campo["rotulo"] for campo in registro["campos"]]
     assert rotulos_campos == [
         "Tipo de material",
+        "Medidas",  # M15 (visita de 23/12): tipo, medidas e peso, como na bancada e no texto do laudo
         "Peso",
-        "Medidas",
         "Sobra em fixador",
         "Rota de processamento",
         "Clivagem",
@@ -572,13 +573,14 @@ def test_letras_seguem_o_caso_inteiro_e_a_arvore_mostra_cassetes_sob_a_amostra(c
     assert all(item["codigo"].startswith(f"{numero}-C") for item in resposta.json()["cassetes"])
 
 
-def test_primeiro_cassete_herda_a_descricao_da_amostra_do_aghu(client):
+def test_cassete_novo_nao_herda_descricao_e_alteracao_preserva_a_dos_antigos(client):
+    # M16 (visita de 23/12): "a descrição é na amostra, não é no cassete".
     numero = assumido(client)
     cassete = novo_cassete(client, numero, numero).json()["cassetes"][0]
-    amostra = client.get(REGISTRO, headers=token(client, "macroscopia"), params={"numero": numero}).json()["amostras"][0]
-    assert cassete["descricao"] == (amostra["descricaoMaterial"] or None)
-    segundo = novo_cassete(client, numero, numero).json()["cassetes"][1]
-    assert segundo["descricao"] is None
+    assert cassete["descricao"] is None
+    antigo = novo_cassete(client, numero, numero, descricao="Margem cirúrgica").json()["cassetes"][1]
+    alterado = alterar(client, numero, antigo, quantidadeFragmentos=2, descricao=None).json()["cassetes"][1]
+    assert alterado["descricao"] == "Margem cirúrgica" and alterado["quantidadeFragmentos"] == 2
 
 
 def test_subdivisao_rotulo_unico_e_letra_de_uma_so_amostra(client):
@@ -604,13 +606,15 @@ def test_subdivisao_rotulo_unico_e_letra_de_uma_so_amostra(client):
     assert novo_cassete(client, numero, f"{numero}-F2").json()["cassetes"][-1]["rotulo"] == "C"
 
 
-def test_fragmentos_de_1_a_10_ou_varios(client):
+def test_fragmentos_de_1_a_99_e_varios_dos_clientes_antigos(client):
     numero = assumido(client)
     ambos = novo_cassete(client, numero, numero, quantidadeFragmentos=3, fragmentosVarios=True)
     assert ambos.status_code == 422
-    assert novo_cassete(client, numero, numero, quantidadeFragmentos=11).status_code == 400
+    # M16: seletor de 1 a 24 e "Outros" acima disso, até 99.
+    assert novo_cassete(client, numero, numero, quantidadeFragmentos=30).json()["cassetes"][0]["quantidadeFragmentos"] == 30
+    assert novo_cassete(client, numero, numero, quantidadeFragmentos=100).status_code == 400
     assert novo_cassete(client, numero, numero, quantidadeFragmentos=0).status_code == 400
-    varios = novo_cassete(client, numero, numero, fragmentosVarios=True).json()["cassetes"][0]
+    varios = novo_cassete(client, numero, numero, fragmentosVarios=True).json()["cassetes"][-1]
     assert varios["fragmentosVarios"] is True and varios["quantidadeFragmentos"] is None
 
 
