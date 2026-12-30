@@ -45,11 +45,14 @@
       <!-- Registro concluído: leitura, cópia e impressão -->
       <Card v-if="concluido && bancada.registro">
         <div class="flex flex-wrap items-center gap-3">
-          <h3 class="text-lg font-bold text-gray-800">Laudo da macroscopia</h3>
-          <span class="text-sm text-gray-500">
-            <template v-if="laudoVigente">Versão {{ laudoVigente.versao }} · {{ laudoVigente.autor.nome }} · {{ formatarDataHora(laudoVigente.registradoEm) }}</template>
-            <template v-else>{{ bancada.registro.responsavel.nome }} · {{ formatarDataHora(bancada.registro.registradoEm) }}</template>
-          </span>
+          <!-- Título e versão alinhados pela linha de base; os botões, ao centro. -->
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 class="text-lg font-bold text-gray-800">Laudo da macroscopia</h3>
+            <span class="text-sm text-gray-500">
+              <template v-if="laudoVigente">Versão {{ laudoVigente.versao }} · {{ laudoVigente.autor.nome }} · {{ formatarDataHora(laudoVigente.registradoEm) }}</template>
+              <template v-else>{{ bancada.registro.responsavel.nome }} · {{ formatarDataHora(bancada.registro.registradoEm) }}</template>
+            </span>
+          </div>
           <div class="ml-auto flex flex-wrap gap-2">
             <Button v-if="laudoVigente && !textosVigentes.length && authStore.hasPermission('macroscopia:corrigir_laudo')" variant="secondary" @click="corrigirAmostra(null)">
               Corrigir laudo
@@ -67,8 +70,10 @@
         <ol v-if="textosVigentes.length" class="mt-3 space-y-3">
           <li v-for="item in textosVigentes" :key="item.codigoAmostra" class="rounded-md border border-gray-200 bg-gray-50 p-3">
             <div class="flex flex-wrap items-center gap-2">
-              <p class="font-bold text-gray-800">{{ rotuloAmostra(item) }}</p>
-              <span class="text-xs text-gray-500">versão {{ item.versao }} · campo da amostra {{ item.numeroAmostra }} no AGHU</span>
+              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <p class="font-bold text-gray-800">{{ rotuloAmostra(item) }}</p>
+                <span class="text-xs text-gray-500">versão {{ item.versao }} · campo da amostra {{ item.numeroAmostra }} no AGHU</span>
+              </div>
               <div class="ml-auto flex gap-2">
                 <Button v-if="authStore.hasPermission('macroscopia:corrigir_laudo')" size="sm" variant="secondary"
                         @click="corrigirAmostra(item.codigoAmostra)">
@@ -224,7 +229,7 @@
           <p class="text-sm text-gray-500">Gerado a partir de cada amostra; ajuste se necessário antes de concluir.</p>
           <p v-if="porAmostra" class="text-sm text-gray-500">São exibidas somente as amostras sob sua responsabilidade; o texto das demais cabe ao profissional que as recebeu.</p>
           <div v-for="(item, indice) in textosDoFormulario.filter((t) => podeEditar(t.codigoAmostra))" :key="item.codigoAmostra" class="mt-4">
-            <div class="mb-1 flex flex-wrap items-end gap-2">
+            <div class="mb-2 flex flex-wrap items-end gap-2">
               <label :for="`macro-laudo-${indice}`" class="form-label mb-0">
                 {{ rotuloAmostra(item) }} <span class="font-normal text-gray-500">→ campo da amostra {{ item.numeroAmostra }} no AGHU</span>
               </label>

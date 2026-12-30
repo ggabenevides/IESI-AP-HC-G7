@@ -24,9 +24,10 @@
             <input :id="`receber-${amostra.codigoAmostra}`" v-model="marcadas" type="checkbox" :value="amostra.codigoAmostra"
                    :disabled="!!amostra.recebidaPor || enviando" class="focus-ring mt-1.5" />
             <label :for="`receber-${amostra.codigoAmostra}`" class="flex-1">
-              <span class="block font-semibold" :class="amostra.recebidaPor ? 'text-gray-500' : 'text-gray-800'">
-                {{ rotuloAmostra(amostra) }}
-                <Badge v-if="amostra.codigoAmostra === consulta.amostraLida" variant="info" size="sm" class="ml-1">Etiqueta lida</Badge>
+              <!-- O selo fica centralizado na altura do nome da amostra (e desce para a linha seguinte se não couber). -->
+              <span class="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold" :class="amostra.recebidaPor ? 'text-gray-500' : 'text-gray-800'">
+                <span>{{ rotuloAmostra(amostra) }}</span>
+                <Badge v-if="amostra.codigoAmostra === consulta.amostraLida" variant="info" size="sm">Etiqueta lida</Badge>
               </span>
               <span v-if="amostra.recebidaPor" class="block text-xs">
                 Recebida por {{ amostra.recebidaPor.nome }} · {{ formatarDataHora(amostra.recebidaEm) }}{{ amostra.concluidaEm ? ' · concluída' : '' }}

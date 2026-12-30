@@ -57,7 +57,8 @@
         >
           Com amostras não recebidas
         </button>
-        <p class="ml-auto flex h-[38px] items-center whitespace-nowrap text-sm text-gray-500" aria-live="polite">{{ contagem }}</p>
+        <!-- No celular, centralizado no espaço entre o último filtro e a borda direita da tabela (-ml-3 desconta o gap); a partir de sm, rente a essa borda. -->
+        <p class="-ml-3 flex h-[38px] flex-1 items-center justify-center whitespace-nowrap text-[15px] font-semibold text-gray-700 sm:ml-auto sm:flex-none sm:justify-end" aria-live="polite">{{ contagem }}</p>
       </div>
 
       <div class="mt-4">
