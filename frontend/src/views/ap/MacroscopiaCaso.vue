@@ -26,9 +26,21 @@
 
       <!-- Caso ainda não assumido -->
       <Alert v-if="bancada.ocorrencia?.status === 'PENDENTE'" variant="info" title="Caso aguardando chegada na bancada">
-        <p>Assuma o caso para registrar a macroscopia.</p>
-        <Button size="sm" class="mt-2" :loading="assumindo" @click="assumir">Assumir na bancada</Button>
+        <p>Receba as amostras que ficam com você para registrar a macroscopia.</p>
+        <Button size="sm" class="mt-2" @click="recebendo = true">Receber amostras</Button>
       </Alert>
+      <!-- M18: caso dividido entre pessoas -->
+      <Alert v-else-if="porAmostra && bancada.editavel" :variant="semReceber ? 'warning' : 'info'" title="Recebimento por amostra">
+        <p>
+          {{ bancada.recebimento!.recebidas }} de {{ bancada.recebimento!.total }} amostras recebidas ·
+          {{ bancada.recebimento!.concluidas }} concluída{{ bancada.recebimento!.concluidas === 1 ? '' : 's' }}.
+          Você registra e conclui só as suas; o caso segue ao Processamento quando a última for concluída.
+        </p>
+        <Button v-if="semReceber" size="sm" variant="secondary" class="mt-2" @click="recebendo = true">Receber outras amostras</Button>
+      </Alert>
+      <ReceberAmostrasModal :show="recebendo" :codigo="bancada.caso.numeroInterno" :consultar="store.consultarRecebimento"
+                            :receber-amostras="store.receberAmostras" @close="recebendo = false"
+                            @abrir="recebendo = false" @recebido="aposRecebimento" />
 
       <!-- Registro concluído: leitura, cópia e impressão -->
       <Card v-if="concluido && bancada.registro">
@@ -39,126 +51,197 @@
             <template v-else>{{ bancada.registro.responsavel.nome }} · {{ formatarDataHora(bancada.registro.registradoEm) }}</template>
           </span>
           <div class="ml-auto flex flex-wrap gap-2">
-            <Button v-if="laudoVigente && authStore.hasPermission('macroscopia:corrigir_laudo')" variant="secondary" @click="corrigindo = true">
+            <Button v-if="laudoVigente && !textosVigentes.length && authStore.hasPermission('macroscopia:corrigir_laudo')" variant="secondary" @click="corrigirAmostra(null)">
               Corrigir laudo
             </Button>
             <Button v-if="cassetesImprimiveis.length > 0" variant="secondary" @click="abrirEtiquetasCassetes()">
               Imprimir etiquetas dos cassetes
             </Button>
-            <Button variant="secondary" @click="copiar">Copiar texto</Button>
+            <Button variant="secondary" @click="copiar(textoLaudoVigente, 'Texto do caso copiado.')">
+              {{ textosVigentes.length ? 'Copiar todas' : 'Copiar texto' }}
+            </Button>
             <Button variant="secondary" @click="imprimindo = true">Imprimir/PDF</Button>
           </div>
         </div>
-        <pre class="mt-3 whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-4 font-sans text-sm">{{ textoLaudoVigente }}</pre>
+        <!-- M17: um texto por amostra, para colar no campo dela no AGHU. -->
+        <ol v-if="textosVigentes.length" class="mt-3 space-y-3">
+          <li v-for="item in textosVigentes" :key="item.codigoAmostra" class="rounded-md border border-gray-200 bg-gray-50 p-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="font-bold text-gray-800">{{ rotuloAmostra(item) }}</p>
+              <span class="text-xs text-gray-500">versão {{ item.versao }} · campo da amostra {{ item.numeroAmostra }} no AGHU</span>
+              <div class="ml-auto flex gap-2">
+                <Button v-if="authStore.hasPermission('macroscopia:corrigir_laudo')" size="sm" variant="secondary"
+                        @click="corrigirAmostra(item.codigoAmostra)">
+                  Corrigir
+                </Button>
+                <Button size="sm" variant="secondary" :aria-label="`Copiar o texto da ${rotuloAmostra(item).toLowerCase()}`"
+                        @click="copiar(item.texto, `Texto da amostra ${item.numeroAmostra} copiado.`)">
+                  Copiar
+                </Button>
+              </div>
+            </div>
+            <pre class="mt-2 whitespace-pre-wrap font-sans text-sm">{{ item.texto }}</pre>
+          </li>
+        </ol>
+        <template v-else>
+          <p class="mt-3 text-sm font-bold text-gray-700">Laudo do caso (formato anterior)</p>
+          <pre class="mt-1 whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 p-4 font-sans text-sm">{{ textoLaudoVigente }}</pre>
+        </template>
         <HistoricoLaudoMacroscopico v-if="bancada.laudos.length > 1" class="mt-4" :versoes="bancada.laudos" />
         <CorrecaoLaudoModal v-if="laudoVigente" :show="corrigindo" :numero-interno="bancada.caso.numeroInterno" :vigente="laudoVigente"
-                            :corrigir="store.corrigirLaudo" @close="corrigindo = false" @corrigido="aposCorrecao" />
+                            :amostra-inicial="amostraCorrigida" :corrigir="store.corrigirLaudo" @close="corrigindo = false"
+                            @corrigido="aposCorrecao" />
       </Card>
 
       <!-- Formulário do registro -->
-      <form v-else-if="bancada.editavel" class="space-y-4" novalidate @submit.prevent>
+      <!-- Só depois de preencher o formulário deste caso: a bancada chega antes de `preencher()`. -->
+      <form v-else-if="bancada.editavel && preenchidoPara === bancada.caso.numeroInterno" class="space-y-4" novalidate @submit.prevent>
+        <!-- M15/M16: tudo por amostra, na ordem da bancada: tipo, medida, peso, descrição, clivagem, sobra e rota. -->
         <Card>
-          <h3 class="text-lg font-bold text-gray-800">Material</h3>
-          <div class="mt-3 grid gap-4 md:grid-cols-2">
-            <div>
-              <label for="macro-tipo" class="form-label">Tipo de material *</label>
-              <input id="macro-tipo" v-model="form.tipoMaterial" list="macro-tipos" class="form-control" maxlength="120"
-                     :aria-invalid="erros.tipoMaterial ? 'true' : undefined" autocomplete="off" />
-              <datalist id="macro-tipos">
-                <option v-for="tipo in sugestoesTipo" :key="tipo" :value="tipo" />
-              </datalist>
-              <p v-if="erros.tipoMaterial" class="mt-1 text-sm text-paper-danger-strong">{{ erros.tipoMaterial }}</p>
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-wrap items-baseline gap-x-3">
+              <h3 class="text-lg font-bold text-gray-800">Amostras</h3>
+              <span class="text-sm text-gray-500" aria-live="polite">
+                {{ bancada.cassetes.length ? totaisClivagem(bancada.cassetes) : 'Nenhum cassete registrado' }}
+              </span>
             </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label for="macro-peso" class="form-label">Peso (g)</label>
-                <input id="macro-peso" v-model.number="form.pesoGramas" type="number" min="0" step="0.1" class="form-control" />
-              </div>
-              <div>
-                <label for="macro-medidas" class="form-label">Medidas</label>
-                <input id="macro-medidas" v-model="form.medidas" class="form-control" placeholder="ex.: 2,0 x 1,0 x 0,5 cm" maxlength="500" />
-              </div>
+            <div class="ml-auto flex flex-wrap gap-2">
+              <Button v-if="bancada.amostras.length > 1 && temAmostraEditavel" size="sm" variant="secondary" @click="aplicarRotaATodas('HISTOTECNICO')">
+                {{ porAmostra ? 'Aplicar histotécnico às minhas' : 'Aplicar histotécnico a todas' }}
+              </Button>
+              <Button v-if="cassetesImprimiveis.length" size="sm" variant="secondary" @click="abrirEtiquetasCassetes()">
+                <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir etiquetas
+              </Button>
             </div>
-            <fieldset>
-              <legend class="form-label">Sobra em fixador *</legend>
-              <div class="flex gap-4">
-                <label v-for="opcao in opcoesSobra" :key="String(opcao.valor)" class="inline-flex items-center gap-2">
-                  <input v-model="form.sobraEmFixador" type="radio" name="macro-sobra" :value="opcao.valor" class="focus-ring" /> {{ opcao.rotulo }}
-                </label>
-              </div>
-              <p v-if="erros.sobraEmFixador" class="mt-1 text-sm text-paper-danger-strong">{{ erros.sobraEmFixador }}</p>
-            </fieldset>
-            <fieldset>
-              <legend class="form-label">Rota de processamento *</legend>
-              <div class="flex gap-4">
-                <label v-for="opcao in opcoesRota" :key="opcao.valor" class="inline-flex items-center gap-2">
-                  <input v-model="form.rotaProcessamento" type="radio" name="macro-rota" :value="opcao.valor" class="focus-ring" /> {{ opcao.rotulo }}
-                </label>
-              </div>
-              <p v-if="erros.rotaProcessamento" class="mt-1 text-sm text-paper-danger-strong">{{ erros.rotaProcessamento }}</p>
-            </fieldset>
           </div>
-        </Card>
-
-        <Card>
-          <h3 class="text-lg font-bold text-gray-800">Descrição macroscópica por amostra *</h3>
           <p class="mt-1 text-sm text-gray-500">Confira o número e a descrição do AGHU antes de descrever cada amostra.</p>
-          <div v-for="(amostra, indice) in bancada.amostras" :key="amostra.codigoAmostra" class="mt-4 grid gap-3 md:grid-cols-[14rem_1fr]">
+          <datalist id="macro-tipos">
+            <option v-for="tipo in sugestoesTipo" :key="tipo" :value="tipo" />
+          </datalist>
+          <section v-for="(amostra, indice) in bancada.amostras" :key="amostra.codigoAmostra"
+                   class="mt-4 grid gap-3 border-t border-gray-200 pt-4 first-of-type:border-t-0 md:grid-cols-[14rem_1fr]"
+                   :aria-labelledby="`macro-titulo-${indice}`">
             <div class="rounded-md border border-gray-200 bg-gray-50 p-3">
-              <p class="text-lg font-bold text-gray-800">Amostra {{ amostra.numeroAmostra }}</p>
+              <p :id="`macro-titulo-${indice}`" class="text-lg font-bold text-gray-800">Amostra {{ amostra.numeroAmostra }}</p>
               <p class="text-sm text-gray-600">{{ amostra.descricaoMaterial || 'Sem descrição no AGHU' }}</p>
-            </div>
-            <div>
-              <div v-if="mascaras.length" class="mb-1 flex justify-end">
-                <Button size="sm" variant="secondary" @click="amostraMascara = amostra">Usar máscara</Button>
-              </div>
-              <label :for="`macro-amostra-${indice}`" class="sr-only">Descrição macroscópica da {{ rotuloAmostra(amostra) }}</label>
-              <textarea :id="`macro-amostra-${indice}`" v-model="form.textos[amostra.codigoAmostra]" rows="4" class="form-control"
-                        :aria-invalid="erros.amostras[amostra.codigoAmostra] ? 'true' : undefined" />
-              <p v-if="erros.amostras[amostra.codigoAmostra]" class="mt-1 text-sm text-paper-danger-strong">
-                {{ erros.amostras[amostra.codigoAmostra] }}
+              <p v-if="porAmostra" class="mt-2 text-xs" :class="podeEditar(amostra.codigoAmostra) ? 'text-paper-primary-strong' : 'text-gray-500'">
+                {{ situacaoDaAmostra(amostra.codigoAmostra) }}
               </p>
             </div>
-          </div>
+            <fieldset class="min-w-0 space-y-3" :disabled="!podeEditar(amostra.codigoAmostra)"
+                      :class="podeEditar(amostra.codigoAmostra) ? '' : 'opacity-60'">
+              <div class="grid gap-3 md:grid-cols-[1fr_12rem_8rem]">
+                <div>
+                  <label :for="`macro-tipo-${indice}`" class="form-label">Tipo de material *</label>
+                  <input :id="`macro-tipo-${indice}`" v-model="form.materiais[amostra.codigoAmostra].tipoMaterial" list="macro-tipos"
+                         class="form-control" maxlength="120" autocomplete="off" placeholder="Escolha ou digite outro"
+                         :aria-invalid="erros.material[amostra.codigoAmostra]?.tipoMaterial ? 'true' : undefined" />
+                  <p v-if="erros.material[amostra.codigoAmostra]?.tipoMaterial" class="mt-1 text-sm text-paper-danger-strong">
+                    {{ erros.material[amostra.codigoAmostra].tipoMaterial }}
+                  </p>
+                </div>
+                <div>
+                  <label :for="`macro-medidas-${indice}`" class="form-label">Medidas</label>
+                  <input :id="`macro-medidas-${indice}`" v-model="form.materiais[amostra.codigoAmostra].medidas" class="form-control"
+                         placeholder="ex.: 2,0 x 1,0 x 0,5 cm" maxlength="500" />
+                </div>
+                <div>
+                  <label :for="`macro-peso-${indice}`" class="form-label">Peso (g)</label>
+                  <input :id="`macro-peso-${indice}`" v-model.number="form.materiais[amostra.codigoAmostra].pesoGramas" type="number"
+                         min="0" step="0.1" class="form-control" />
+                </div>
+              </div>
+              <div>
+                <div class="mb-1 flex items-end justify-between gap-2">
+                  <label :for="`macro-amostra-${indice}`" class="form-label mb-0">Descrição macroscópica *</label>
+                  <Button v-if="mascaras.length" size="sm" variant="secondary" @click="amostraMascara = amostra">Usar máscara</Button>
+                </div>
+                <textarea :id="`macro-amostra-${indice}`" v-model="form.textos[amostra.codigoAmostra]" rows="4" class="form-control"
+                          :aria-invalid="erros.amostras[amostra.codigoAmostra] ? 'true' : undefined" />
+                <p v-if="erros.amostras[amostra.codigoAmostra]" class="mt-1 text-sm text-paper-danger-strong">
+                  {{ erros.amostras[amostra.codigoAmostra] }}
+                </p>
+              </div>
+              <ClivagemMacroscopia
+                embutido
+                :numero-interno="bancada.caso.numeroInterno"
+                :amostras="[amostra]"
+                :cassetes="bancada.cassetes"
+                :catalogo="catalogoColoracoesAtivas"
+                :nomes-coloracoes="nomesColoracoes"
+                :justificativas-disponiveis="bancada.justificativasSemCassete"
+                :justificativas="form.justificativas"
+                :erros="erros.clivagem"
+                :editavel="bancada.editavel && podeEditar(amostra.codigoAmostra)"
+                :marcar-pendencias="tentouConcluir"
+                @justificar="(codigo, valor) => { form.justificativas[codigo] = valor; erros.clivagem[codigo] = ''; }"
+                @imprimir="(cassete) => abrirEtiquetasCassetes([cassete.codigo])"
+              />
+              <div class="grid gap-3 sm:grid-cols-2">
+                <fieldset>
+                  <legend class="form-label">Sobra em fixador *</legend>
+                  <div class="flex gap-4">
+                    <label v-for="opcao in opcoesSobra" :key="String(opcao.valor)" class="inline-flex items-center gap-2">
+                      <input v-model="form.materiais[amostra.codigoAmostra].sobraEmFixador" type="radio" :name="`macro-sobra-${indice}`"
+                             :value="opcao.valor" class="focus-ring" /> {{ opcao.rotulo }}
+                    </label>
+                  </div>
+                  <p v-if="erros.material[amostra.codigoAmostra]?.sobraEmFixador" class="mt-1 text-sm text-paper-danger-strong">
+                    {{ erros.material[amostra.codigoAmostra].sobraEmFixador }}
+                  </p>
+                </fieldset>
+                <fieldset>
+                  <legend class="form-label">Rota de processamento *</legend>
+                  <div class="flex gap-4">
+                    <label v-for="opcao in opcoesRota" :key="opcao.valor" class="inline-flex items-center gap-2">
+                      <input v-model="form.materiais[amostra.codigoAmostra].rotaProcessamento" type="radio" :name="`macro-rota-${indice}`"
+                             :value="opcao.valor" class="focus-ring" /> {{ opcao.rotulo }}
+                    </label>
+                  </div>
+                  <p v-if="erros.material[amostra.codigoAmostra]?.rotaProcessamento" class="mt-1 text-sm text-paper-danger-strong">
+                    {{ erros.material[amostra.codigoAmostra].rotaProcessamento }}
+                  </p>
+                </fieldset>
+              </div>
+            </fieldset>
+          </section>
         </Card>
 
         <AplicarMascaraModal
           :show="!!amostraMascara"
           :rotulo="amostraMascara ? rotuloAmostra(amostraMascara) : ''"
           :mascaras="mascaras"
-          :tipo-material="form.tipoMaterial"
+          :tipo-material="amostraMascara ? form.materiais[amostraMascara.codigoAmostra]?.tipoMaterial ?? '' : ''"
           :texto-atual="amostraMascara ? form.textos[amostraMascara.codigoAmostra] ?? '' : ''"
           @close="amostraMascara = null"
           @aplicar="aplicarMascara"
         />
 
-        <ClivagemMacroscopia
-          :numero-interno="bancada.caso.numeroInterno"
-          :amostras="bancada.amostras"
-          :cassetes="bancada.cassetes"
-          :catalogo="catalogoColoracoesAtivas"
-          :nomes-coloracoes="nomesColoracoes"
-          :justificativas-disponiveis="bancada.justificativasSemCassete"
-          :justificativas="form.justificativas"
-          :erros="erros.clivagem"
-          :editavel="bancada.editavel"
-          :marcar-pendencias="tentouConcluir"
-          @justificar="(codigo, valor) => { form.justificativas[codigo] = valor; erros.clivagem[codigo] = ''; }"
-          @imprimir="(cassete) => abrirEtiquetasCassetes([cassete.codigo])"
-          @imprimir-todos="abrirEtiquetasCassetes()"
-        />
 
-        <Card>
-          <div class="mb-2 flex flex-wrap items-center gap-3">
-            <h3 class="text-lg font-bold text-gray-800">Texto do laudo</h3>
-            <Button v-if="textoEditado" size="sm" variant="secondary" class="ml-auto" @click="textoEditado = false">
-              Restaurar texto gerado
-            </Button>
+        <!-- M17: um texto por amostra, para o campo dela no AGHU; gerado e ajustável antes de concluir. -->
+        <Card v-if="temAmostraEditavel">
+          <h3 class="text-lg font-bold text-gray-800">Texto do laudo por amostra</h3>
+          <p class="text-sm text-gray-500">Gerado a partir de cada amostra; ajuste se necessário antes de concluir.</p>
+          <p v-if="porAmostra" class="text-sm text-gray-500">Aparecem só as suas amostras; as demais têm o texto de quem as recebeu.</p>
+          <div v-for="(item, indice) in textosDoFormulario.filter((t) => podeEditar(t.codigoAmostra))" :key="item.codigoAmostra" class="mt-4">
+            <div class="mb-1 flex flex-wrap items-end gap-2">
+              <label :for="`macro-laudo-${indice}`" class="form-label mb-0">
+                {{ rotuloAmostra(item) }} <span class="font-normal text-gray-500">→ campo da amostra {{ item.numeroAmostra }} no AGHU</span>
+              </label>
+              <div class="ml-auto flex gap-2">
+                <Button v-if="textosManuais[item.codigoAmostra] !== undefined" size="sm" variant="secondary"
+                        @click="restaurarTexto(item.codigoAmostra)">
+                  Restaurar texto gerado
+                </Button>
+                <Button size="sm" variant="secondary" :aria-label="`Copiar o texto da ${rotuloAmostra(item).toLowerCase()}`"
+                        :disabled="!item.texto.trim()" @click="copiar(item.texto, `Texto da amostra ${item.numeroAmostra} copiado.`)">
+                  Copiar
+                </Button>
+              </div>
+            </div>
+            <textarea :id="`macro-laudo-${indice}`" :value="item.texto" rows="5" class="form-control text-sm"
+                      @input="editarTexto(item.codigoAmostra, ($event.target as HTMLTextAreaElement).value)" />
           </div>
-          <p class="text-sm text-gray-500">Gerado automaticamente; ajuste se necessário antes de concluir.</p>
-          <label for="macro-laudo" class="sr-only">Texto do laudo</label>
-          <textarea id="macro-laudo" :value="textoLaudo" rows="8" class="form-control mt-3 text-sm"
-                    @input="editarLaudo(($event.target as HTMLTextAreaElement).value)" />
         </Card>
 
         <Alert v-if="erroAcao" variant="danger">{{ erroAcao }}</Alert>
@@ -167,14 +250,17 @@
           <span v-if="bancada.registro" class="mr-auto self-center text-sm text-gray-500">
             Rascunho v{{ bancada.registro.versao }} · {{ bancada.registro.responsavel.nome }} · {{ formatarDataHora(bancada.registro.atualizadoEm) }}
           </span>
-          <Button variant="secondary" :loading="salvando" @click="salvar">Salvar rascunho</Button>
-          <Button v-if="authStore.hasPermission('macroscopia:concluir')" :loading="concluindo" @click="concluir">
-            Concluir e encaminhar
+          <p v-if="!temAmostraEditavel" class="self-center text-sm text-gray-500">
+            Não há amostras suas a registrar neste caso{{ semReceber ? ': receba as que ficam com você' : '' }}.
+          </p>
+          <Button v-if="temAmostraEditavel" variant="secondary" :loading="salvando" @click="salvar">Salvar rascunho</Button>
+          <Button v-if="temAmostraEditavel && authStore.hasPermission('macroscopia:concluir')" :loading="concluindo" @click="concluir">
+            {{ concluiParcial ? 'Concluir minhas amostras' : 'Concluir e encaminhar' }}
           </Button>
         </div>
       </form>
 
-      <Alert v-else-if="!concluido && bancada.ocorrencia?.status !== 'PENDENTE'" variant="warning">
+      <Alert v-else-if="!concluido && !bancada.editavel && bancada.ocorrencia?.status !== 'PENDENTE'" variant="warning">
         O caso não está disponível para registro na Macroscopia (situação: {{ STATUS_CASO[bancada.caso.status]?.rotulo ?? bancada.caso.status }}).
       </Alert>
 
@@ -221,7 +307,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import { z } from 'zod';
-import { ArrowLeftIcon } from '@heroicons/vue/24/outline';
+import { ArrowLeftIcon, PrinterIcon } from '@heroicons/vue/24/outline';
 import Alert from '../../components/Alert.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
@@ -232,11 +318,12 @@ import ClivagemMacroscopia from '../../components/ap/macroscopia/ClivagemMacrosc
 import NaoConformidadeBancada from '../../components/ap/bancada/NaoConformidadeBancada.vue';
 import CorrecaoLaudoModal from '../../components/ap/laudo/CorrecaoLaudoModal.vue';
 import AplicarMascaraModal from '../../components/ap/macroscopia/AplicarMascaraModal.vue';
+import ReceberAmostrasModal from '../../components/ap/macroscopia/ReceberAmostrasModal.vue';
 import { temLacunaPendente } from '../../helpers/mascaras';
 import HistoricoLaudoMacroscopico from '../../components/ap/laudo/HistoricoLaudoMacroscopico.vue';
 import { STATUS_CASO } from '../../constants/ap';
 import { formatarDataHora } from '../../helpers/formato';
-import { resumoClivagemAmostra, rotuloAmostra, textoConsolidado } from '../../helpers/laudoMacroscopia';
+import { ordemAmostra, resumoClivagemAmostra, rotuloAmostra, textoAmostra, totaisClivagem } from '../../helpers/laudoMacroscopia';
 import { catalogoService, mascaraService, mensagemDeErro, ServiceError } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useMacroscopiaStore } from '../../stores/macroscopia';
@@ -254,12 +341,12 @@ const erroAcao = ref<string | null>(null);
 const conflito = ref<string | null>(null);
 const salvando = ref(false);
 const concluindo = ref(false);
-const assumindo = ref(false);
 const imprimindo = ref(false);
 const etiquetasAbertas = ref(false);
 const selecaoEtiquetas = ref<string[] | null>(null);
-const textoEditado = ref(false);
-const textoManual = ref('');
+/** Texto ajustado à mão por amostra (M17); ausente, vale o gerado. */
+const textosManuais = ref<Record<string, string>>({});
+const amostraCorrigida = ref<string | null>(null);
 /** Depois da 1ª tentativa de concluir, os cassetes sem fragmentos ficam destacados. */
 const tentouConcluir = ref(false);
 const ncAberta = ref(false);
@@ -295,10 +382,21 @@ async function carregarMascaras(): Promise<void> {
 /** Copiar e imprimir usam a versão vigente do laudo (add-macroscopy-report). */
 const laudoVigente = computed(() => [...(bancada.value?.laudos ?? [])].reverse().find((item) => item.status === 'CONCLUIDO') ?? null);
 const textoLaudoVigente = computed(() => laudoVigente.value?.texto ?? bancada.value?.registro?.descricaoMacroscopica ?? '');
+/** Textos vigentes por amostra (M17); vazio nos laudos de texto único (formato anterior). */
+const textosVigentes = computed(() => [...(laudoVigente.value?.textosAmostras ?? [])].sort(ordemAmostra));
 
-function aposCorrecao(): void {
+function corrigirAmostra(codigoAmostra: string | null): void {
+  amostraCorrigida.value = codigoAmostra;
+  corrigindo.value = true;
+}
+
+function aposCorrecao(codigoAmostra: string | null): void {
   corrigindo.value = false;
-  toast.success(`Laudo corrigido: versão ${laudoVigente.value?.versao} vigente.`);
+  amostraCorrigida.value = codigoAmostra;
+  const amostra = textosVigentes.value.find((item) => item.codigoAmostra === amostraCorrigida.value);
+  toast.success(amostra
+    ? `Texto da amostra ${amostra.numeroAmostra} corrigido: versão ${amostra.versao} vigente.`
+    : `Laudo corrigido: versão ${laudoVigente.value?.versao} vigente.`);
 }
 const router = useRouter();
 
@@ -322,21 +420,26 @@ const opcoesRota: { valor: RotaProcessamento; rotulo: string }[] = [
   { valor: 'MANUAL', rotulo: 'Manual' },
 ];
 
+/** Material de uma amostra no formulário (M15). */
+interface MaterialForm {
+  tipoMaterial: string;
+  medidas: string;
+  pesoGramas: number | null;
+  sobraEmFixador: boolean | null;
+  rotaProcessamento: RotaProcessamento | null;
+}
+type ErrosMaterial = Partial<Record<'tipoMaterial' | 'sobraEmFixador' | 'rotaProcessamento', string>>;
+
 const form = reactive({
-  tipoMaterial: '',
-  pesoGramas: null as number | null,
-  medidas: '',
-  sobraEmFixador: null as boolean | null,
-  rotaProcessamento: null as RotaProcessamento | null,
+  /** Material por amostra, na ordem da bancada: tipo, medidas, peso; sobra e rota depois da clivagem. */
+  materiais: {} as Record<string, MaterialForm>,
   textos: {} as Record<string, string>,
   justificativas: {} as Record<string, JustificativaSemCassete | null>,
   /** Máscara aplicada por amostra (só referência; o texto é copiado). */
   mascaras: {} as Record<string, number | null>,
 });
 const erros = reactive({
-  tipoMaterial: '',
-  sobraEmFixador: '',
-  rotaProcessamento: '',
+  material: {} as Record<string, ErrosMaterial>,
   amostras: {} as Record<string, string>,
   clivagem: {} as Record<string, string>,
 });
@@ -368,44 +471,100 @@ function abrirEtiquetasCassetes(codigos?: string[]): void {
   etiquetasAbertas.value = true;
 }
 
-const pesoNormalizado = computed(() =>
-  typeof form.pesoGramas === 'number' && !Number.isNaN(form.pesoGramas) ? form.pesoGramas : null,
+/** `v-model.number` deixa `''` no campo apagado; só número vale como peso. */
+function pesoNormalizado(valor: unknown): number | null {
+  return typeof valor === 'number' && !Number.isNaN(valor) ? valor : null;
+}
+
+function materialDaEntrada(codigoAmostra: string) {
+  const material = form.materiais[codigoAmostra];
+  return {
+    tipoMaterial: material?.tipoMaterial.trim() || null,
+    medidas: material?.medidas.trim() || null,
+    pesoGramas: pesoNormalizado(material?.pesoGramas),
+    sobraEmFixador: material?.sobraEmFixador ?? null,
+    rotaProcessamento: material?.rotaProcessamento ?? null,
+  };
+}
+
+function aplicarRotaATodas(rota: RotaProcessamento): void {
+  for (const [codigo, material] of Object.entries(form.materiais)) if (podeEditar(codigo)) material.rotaProcessamento = rota;
+  for (const item of Object.values(erros.material)) delete item.rotaProcessamento;
+}
+
+// --- M18: recebimento por amostra -------------------------------------------------------
+const recebendo = ref(false);
+const porAmostra = computed(() => bancada.value?.recebimento?.modo === 'POR_AMOSTRA');
+const semReceber = computed(() => (bancada.value?.recebimento?.amostras ?? []).some((item) => !item.recebidaPor));
+/** Sem a lista (cliente antigo ou caso inteiro), vale a regra de antes: todas, se o caso é editável. */
+function podeEditar(codigo: string): boolean {
+  if (!bancada.value?.editavel) return false;
+  return bancada.value.amostrasEditaveis ? bancada.value.amostrasEditaveis.includes(codigo) : true;
+}
+function situacaoDaAmostra(codigo: string): string {
+  const item = bancada.value?.recebimento?.amostras.find((a) => a.codigoAmostra === codigo);
+  if (!item?.recebidaPor) return 'Ainda não recebida';
+  const quem = item.minha || podeEditar(codigo) ? 'Com você' : `Com ${item.recebidaPor.nome}`;
+  return item.concluidaEm ? `${quem} · concluída` : quem;
+}
+const temAmostraEditavel = computed(() => (bancada.value?.amostras ?? []).some((item) => podeEditar(item.codigoAmostra)));
+/** Concluir fecha só as amostras da pessoa enquanto outras não estiverem concluídas. */
+const concluiParcial = computed(() =>
+  porAmostra.value && (bancada.value?.recebimento?.amostras ?? []).some((item) => !podeEditar(item.codigoAmostra) && !item.concluidaEm),
+);
+async function aposRecebimento(): Promise<void> {
+  recebendo.value = false;
+  await recarregar();
+}
+
+/** Mesmo texto que o backend gera na conclusão para cada amostra (material, descrição, clivagem e sobra). */
+const textosGerados = computed<Record<string, string>>(() =>
+  Object.fromEntries((bancada.value?.amostras ?? []).map((a) => [
+    a.codigoAmostra,
+    textoAmostra({
+      ...materialDaEntrada(a.codigoAmostra),
+      texto: form.textos[a.codigoAmostra] ?? '',
+      clivagem: resumoClivagemAmostra(cassetesDa(a.codigoAmostra), form.justificativas[a.codigoAmostra], nomesColoracoes.value),
+    }),
+  ])),
+);
+const textosDoFormulario = computed(() =>
+  [...(bancada.value?.amostras ?? [])].sort(ordemAmostra).map((a) => ({
+    ...a,
+    texto: textosManuais.value[a.codigoAmostra] ?? textosGerados.value[a.codigoAmostra] ?? '',
+  })),
 );
 
-/** Mesmo texto que o backend grava na conclusão, incluindo os dados do material e os cassetes de cada amostra. */
-const textoGerado = computed(() =>
-  bancada.value
-    ? textoConsolidado(
-        bancada.value.caso.numeroInterno,
-        bancada.value.amostras.map((a) => ({
-          ...a,
-          texto: form.textos[a.codigoAmostra] ?? '',
-          clivagem: resumoClivagemAmostra(cassetesDa(a.codigoAmostra), form.justificativas[a.codigoAmostra], nomesColoracoes.value),
-        })),
-        {
-          tipoMaterial: form.tipoMaterial,
-          pesoGramas: pesoNormalizado.value,
-          medidas: form.medidas,
-          sobraEmFixador: form.sobraEmFixador,
-        },
-      )
-    : '',
-);
-const textoLaudo = computed(() => (textoEditado.value ? textoManual.value : textoGerado.value));
+function editarTexto(codigoAmostra: string, valor: string): void {
+  textosManuais.value = { ...textosManuais.value, [codigoAmostra]: valor };
+}
 
-function editarLaudo(valor: string): void {
-  textoManual.value = valor;
-  textoEditado.value = true;
+function restaurarTexto(codigoAmostra: string): void {
+  const { [codigoAmostra]: _descartado, ...resto } = textosManuais.value;
+  textosManuais.value = resto;
 }
 
 /** Copia o registro salvo para o formulário. */
+/** Caso cujo formulário já foi preenchido; antes disso, o formulário não é desenhado. */
+const preenchidoPara = ref<string | null>(null);
+
 function preencher(): void {
   const registro = bancada.value?.registro;
-  form.tipoMaterial = registro?.tipoMaterial ?? '';
-  form.pesoGramas = registro?.pesoGramas ?? null;
-  form.medidas = registro?.medidas ?? '';
-  form.sobraEmFixador = registro?.sobraEmFixador ?? null;
-  form.rotaProcessamento = registro?.rotaProcessamento ?? null;
+  // O backend já devolve o material do caso em cada amostra nos registros anteriores ao M15.
+  form.materiais = Object.fromEntries(
+    (bancada.value?.amostras ?? []).map((amostra) => {
+      const salvo = registro?.descricoesAmostras.find((item) => item.codigoAmostra === amostra.codigoAmostra);
+      return [amostra.codigoAmostra, {
+        tipoMaterial: salvo?.tipoMaterial ?? '',
+        medidas: salvo?.medidas ?? '',
+        pesoGramas: salvo?.pesoGramas ?? null,
+        sobraEmFixador: salvo?.sobraEmFixador ?? null,
+        // Visita de 23/12: o histotécnico é o padrão; a manual é a exceção.
+        rotaProcessamento: salvo?.rotaProcessamento ?? 'HISTOTECNICO',
+      } satisfies MaterialForm];
+    }),
+  );
+  erros.material = {};
   form.textos = Object.fromEntries(
     (bancada.value?.amostras ?? []).map((amostra) => [
       amostra.codigoAmostra,
@@ -424,8 +583,9 @@ function preencher(): void {
       registro?.descricoesAmostras.find((item) => item.codigoAmostra === amostra.codigoAmostra)?.mascaraTextoId ?? null,
     ]),
   );
-  textoEditado.value = false;
+  textosManuais.value = {};
   tentouConcluir.value = false;
+  preenchidoPara.value = bancada.value?.caso.numeroInterno ?? null;
 }
 
 async function recarregar(): Promise<void> {
@@ -449,35 +609,46 @@ function entrada(): RegistroMacroscopiaInput {
   return {
     numeroInterno: bancada.value!.caso.numeroInterno,
     versao: bancada.value!.registro?.versao ?? 0,
-    tipoMaterial: form.tipoMaterial.trim() || null,
-    descricoesAmostras: Object.entries(form.textos).map(([codigoAmostra, texto]) => ({
+    // M15: o material vai em cada amostra; os campos do caso ficam nulos (o backend consolida).
+    tipoMaterial: null,
+    // M18: com o caso dividido, vão só as amostras da pessoa (as demais ficam como gravadas).
+    descricoesAmostras: Object.entries(form.textos).filter(([codigoAmostra]) => podeEditar(codigoAmostra)).map(([codigoAmostra, texto]) => ({
       codigoAmostra,
       texto,
       justificativaSemCassete: form.justificativas[codigoAmostra] ?? null,
       mascaraTextoId: form.mascaras[codigoAmostra] ?? null,
+      ...materialDaEntrada(codigoAmostra),
     })),
-    sobraEmFixador: form.sobraEmFixador,
-    pesoGramas: typeof form.pesoGramas === 'number' && !Number.isNaN(form.pesoGramas) ? form.pesoGramas : null,
-    medidas: form.medidas.trim() || null,
-    rotaProcessamento: form.rotaProcessamento,
+    sobraEmFixador: null,
+    pesoGramas: null,
+    medidas: null,
+    rotaProcessamento: null,
   };
 }
 
 /** Espelha a validação da conclusão no backend (que continua sendo a autoritativa). */
-const esquemaConclusao = z.object({
+const esquemaMaterial = z.object({
   tipoMaterial: z.string({ invalid_type_error: 'Informe o tipo de material.' }).min(1, 'Informe o tipo de material.'),
   sobraEmFixador: z.boolean({ invalid_type_error: 'Informe se há sobra em fixador.' }),
   rotaProcessamento: z.enum(['HISTOTECNICO', 'MANUAL'], { invalid_type_error: 'Informe a rota de processamento.' }),
 });
 
 function validarConclusao(): boolean {
-  const resultado = esquemaConclusao.safeParse(entrada());
-  const campos = resultado.success ? {} : resultado.error.flatten().fieldErrors;
-  erros.tipoMaterial = campos.tipoMaterial?.[0] ?? '';
-  erros.sobraEmFixador = campos.sobraEmFixador?.[0] ?? '';
-  erros.rotaProcessamento = campos.rotaProcessamento?.[0] ?? '';
+  // M15: tipo, sobra e rota são obrigatórios em cada amostra; medidas e peso, não.
+  erros.material = Object.fromEntries(
+    bancada.value!.amostras.filter((amostra) => podeEditar(amostra.codigoAmostra)).flatMap((amostra) => {
+      const resultado = esquemaMaterial.safeParse(materialDaEntrada(amostra.codigoAmostra));
+      if (resultado.success) return [];
+      const campos = resultado.error.flatten().fieldErrors;
+      return [[amostra.codigoAmostra, {
+        tipoMaterial: campos.tipoMaterial?.[0],
+        sobraEmFixador: campos.sobraEmFixador?.[0],
+        rotaProcessamento: campos.rotaProcessamento?.[0],
+      } satisfies ErrosMaterial]];
+    }),
+  );
   erros.amostras = Object.fromEntries(
-    bancada.value!.amostras.flatMap((amostra) => {
+    bancada.value!.amostras.filter((amostra) => podeEditar(amostra.codigoAmostra)).flatMap((amostra) => {
       const texto = form.textos[amostra.codigoAmostra] ?? '';
       if (!texto.trim()) return [[amostra.codigoAmostra, `Descreva a a${rotuloAmostra(amostra).slice(1)}.`]];
       // Máscara (M8): lacuna sem valor continua marcada com {{ }} e impede a conclusão.
@@ -486,7 +657,7 @@ function validarConclusao(): boolean {
   );
   // Clivagem (M5): cada amostra precisa de cassete ou justificativa, e cada cassete, dos fragmentos.
   erros.clivagem = Object.fromEntries(
-    bancada.value!.amostras.flatMap((amostra) => {
+    bancada.value!.amostras.filter((amostra) => podeEditar(amostra.codigoAmostra)).flatMap((amostra) => {
       const cassetes = cassetesDa(amostra.codigoAmostra);
       if (!cassetes.length && !form.justificativas[amostra.codigoAmostra]) {
         return [[amostra.codigoAmostra, `Registre ao menos um cassete da a${rotuloAmostra(amostra).slice(1)} ou justifique a ausência.`]];
@@ -495,7 +666,7 @@ function validarConclusao(): boolean {
       return semFragmentos.length ? [[amostra.codigoAmostra, `Informe os fragmentos ${semFragmentos.length === 1 ? 'do cassete' : 'dos cassetes'} ${semFragmentos.join(', ')}.`]] : [];
     }),
   );
-  return resultado.success && Object.keys(erros.amostras).length === 0 && Object.keys(erros.clivagem).length === 0;
+  return Object.keys(erros.material).length === 0 && Object.keys(erros.amostras).length === 0 && Object.keys(erros.clivagem).length === 0;
 }
 
 function tratarErro(erro: unknown): void {
@@ -528,8 +699,16 @@ async function concluir(): Promise<void> {
   }
   concluindo.value = true;
   try {
-    await store.concluir({ ...entrada(), textoLaudo: textoLaudo.value });
-    toast.success(`Macroscopia de ${props.numero} concluída. Caso encaminhado ao Processamento técnico.`);
+    await store.concluir({
+      ...entrada(),
+      textosLaudo: textosDoFormulario.value.filter((item) => podeEditar(item.codigoAmostra))
+        .map((item) => ({ codigoAmostra: item.codigoAmostra, texto: item.texto })),
+    });
+    if (store.bancada?.ocorrencia) {
+      toast.success('Suas amostras foram concluídas. O caso segue ao Processamento quando as demais forem concluídas.');
+    } else {
+      toast.success(`Macroscopia de ${props.numero} concluída. Caso encaminhado ao Processamento técnico.`);
+    }
   } catch (erro) {
     tratarErro(erro);
   } finally {
@@ -537,22 +716,10 @@ async function concluir(): Promise<void> {
   }
 }
 
-async function assumir(): Promise<void> {
-  assumindo.value = true;
+async function copiar(texto: string, aviso: string): Promise<void> {
   try {
-    await store.registrarChegada(props.numero);
-    await recarregar();
-  } catch (erro) {
-    erroAcao.value = mensagemDeErro(erro);
-  } finally {
-    assumindo.value = false;
-  }
-}
-
-async function copiar(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(textoLaudoVigente.value);
-    toast.success('Texto do laudo copiado.');
+    await navigator.clipboard.writeText(texto);
+    toast.success(aviso);
   } catch {
     toast.error('Não foi possível copiar. Selecione o texto e copie manualmente.');
   }

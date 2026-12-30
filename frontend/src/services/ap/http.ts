@@ -138,6 +138,8 @@ export type {
 export const macroscopiaServiceHttp: MacroscopiaService = {
   listarFila: (situacao = 'TODAS') => requisicao(() => api.get('/api/ap/macroscopia/fila', { params: { situacao } })),
   registrarChegada: (codigo) => requisicao(() => api.post('/api/ap/macroscopia/chegadas', { codigo })),
+  consultarRecebimento: (codigo) => requisicao(() => api.get('/api/ap/macroscopia/recebimento', { params: { codigo } })),
+  receberAmostras: (codigo, amostras) => requisicao(() => api.post('/api/ap/macroscopia/recebimento', { codigo, amostras })),
   obterBancada: (numeroInterno) =>
     requisicao(() => api.get('/api/ap/macroscopia/registro', { params: { numero: numeroInterno } })),
   salvarRascunho: (input) => requisicao(() => api.put('/api/ap/macroscopia/registro', input)),
@@ -146,6 +148,7 @@ export const macroscopiaServiceHttp: MacroscopiaService = {
   alterarCassete: (input) => requisicao(() => api.put('/api/ap/macroscopia/cassetes', input)),
   removerCassete: (numeroInterno, codigo) =>
     requisicao(() => api.delete('/api/ap/macroscopia/cassetes', { params: { numero: numeroInterno, codigo } })),
+  subdividirCassete: (input) => requisicao(() => api.post('/api/ap/macroscopia/cassetes/subdivisao', input)),
   umCassetePorAmostra: (numeroInterno) =>
     requisicao(() => api.post('/api/ap/macroscopia/cassetes/por-amostra', { numeroInterno })),
   registrarNaoConformidade: (input) => requisicao(() => api.post('/api/ap/macroscopia/nao-conformidades', input)),

@@ -271,8 +271,14 @@ const OPCOES_ROTA: { valor: RotaProcessamento; rotulo: string }[] = [
   { valor: 'MANUAL', rotulo: 'Manual' },
 ];
 const rotaMacro = computed(() => {
-  const valor = bancada.value?.macroscopia?.rotaProcessamento;
-  return valor ? ROTULOS_ROTA[valor] : 'Não informada';
+  const macro = bancada.value?.macroscopia;
+  const valor = macro?.rotaProcessamento;
+  if (valor) return ROTULOS_ROTA[valor];
+  // M15: rotas diferentes entre amostras; mostra a de cada uma até a confirmação por amostra no PT.
+  const porAmostra = (macro?.rotasAmostras ?? []).filter((item) => item.rotaProcessamento);
+  return porAmostra.length
+    ? porAmostra.map((item) => `Amostra ${item.numeroAmostra}: ${ROTULOS_ROTA[item.rotaProcessamento!]}`).join(' · ')
+    : 'Não informada';
 });
 const rotaEfetivaRotulo = computed(() => {
   const valor = bancada.value?.processamento?.rota ?? bancada.value?.macroscopia?.rotaProcessamento;

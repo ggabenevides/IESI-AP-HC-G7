@@ -633,6 +633,39 @@ export interface ItemFilaMacroscopia {
   responsavel?: Responsavel | null;
   /** Retorno técnico (revisão da peça) ou por erro (regularização após devolução), para o selo. */
   retorno?: RetornoEtapa | null;
+  /** M18 (só na Macroscopia): amostras recebidas e concluídas; `recebimentoPorAmostra` quando dividido entre pessoas. */
+  amostrasRecebidas?: number;
+  amostrasConcluidas?: number;
+  recebimentoPorAmostra?: boolean;
+  responsaveisAmostras?: string[];
+}
+
+/** Situação de uma amostra no recebimento da Macroscopia (M18). */
+export interface AmostraRecebimento extends AmostraMacroscopia {
+  recebidaPor: Responsavel | null;
+  recebidaEm: string | null;
+  concluidaEm: string | null;
+  /** A pessoa pode registrar a amostra (recebeu e ainda não concluiu, ou o caso foi recebido inteiro). */
+  minha: boolean;
+}
+
+/** Quem recebeu as amostras: o caso inteiro (como antes do M18), por amostra ou ninguém ainda. */
+export interface SituacaoRecebimento {
+  modo: 'INTEIRO' | 'POR_AMOSTRA' | 'NAO_RECEBIDO';
+  total: number;
+  recebidas: number;
+  concluidas: number;
+  amostras: AmostraRecebimento[];
+}
+
+/** Leitura do código na Macroscopia: amostras do caso e a da etiqueta lida (10 dígitos). */
+export interface ConsultaRecebimento extends SituacaoRecebimento {
+  numeroInterno: string;
+  tipoExame: TipoCasoPrincipal;
+  urgente: boolean;
+  nomePaciente?: string | null;
+  amostraLida: string | null;
+  registrada?: boolean;
 }
 
 /** Resposta da chegada na bancada; `registrada = false` quando o caso já estava em andamento. */
@@ -686,6 +719,12 @@ export interface DescricaoAmostraMacroscopia extends AmostraMacroscopia {
   justificativaSemCassete?: JustificativaSemCassete | null;
   /** Máscara aplicada (só referência; o texto foi copiado). */
   mascaraTextoId?: number | null;
+  /** Material da amostra (M15); registros anteriores trazem aqui o valor do caso. */
+  tipoMaterial?: string | null;
+  medidas?: string | null;
+  pesoGramas?: number | null;
+  sobraEmFixador?: boolean | null;
+  rotaProcessamento?: RotaProcessamento | null;
   /** Retrato dos cassetes gravado na conclusão. */
   cassetes?: Pick<CasseteMacroscopia, 'codigo' | 'rotulo' | 'quantidadeFragmentos' | 'fragmentosVarios' | 'descricao' | 'coloracoesEspeciais'>[];
 }
@@ -731,6 +770,18 @@ export interface BancadaMacroscopia {
   /** Mapa completo `codigo -> nome` (ativas e desativadas) para exibir cassetes históricos. */
   nomesColoracoes?: Record<string, string>;
   justificativasSemCassete: { codigo: JustificativaSemCassete; rotulo: string }[];
+  /** M18: quem recebeu cada amostra e as que a pessoa pode alterar. */
+  recebimento?: SituacaoRecebimento;
+  amostrasEditaveis?: string[];
+}
+
+/** Material de uma amostra no formulário da macroscopia (M15). */
+export interface MaterialAmostraInput {
+  tipoMaterial?: string | null;
+  medidas?: string | null;
+  pesoGramas?: number | null;
+  sobraEmFixador?: boolean | null;
+  rotaProcessamento?: RotaProcessamento | null;
 }
 
 /** Formulário do registro; `versao = 0` quando ainda não há registro para a ocorrência. */
@@ -738,7 +789,13 @@ export interface RegistroMacroscopiaInput {
   numeroInterno: string;
   versao: number;
   tipoMaterial: string | null;
-  descricoesAmostras: { codigoAmostra: string; texto: string; justificativaSemCassete: JustificativaSemCassete | null; mascaraTextoId?: number | null }[];
+  descricoesAmostras: ({
+    codigoAmostra: string;
+    texto: string;
+    justificativaSemCassete: JustificativaSemCassete | null;
+    mascaraTextoId?: number | null;
+  } & MaterialAmostraInput)[];
+  /** Padrão para amostras sem o próprio material (clientes anteriores ao M15); a tela envia `null`. */
   sobraEmFixador: boolean | null;
   pesoGramas: number | null;
   medidas: string | null;
@@ -775,7 +832,10 @@ export interface ClivagemMacroscopia {
 
 /** Conclusão: o formulário mais o texto do laudo confirmado. */
 export interface ConcluirMacroscopiaInput extends RegistroMacroscopiaInput {
-  textoLaudo: string;
+  /** Texto de cada amostra como o responsável confirmou (M17); a ausente recebe o texto gerado. */
+  textosLaudo?: { codigoAmostra: string; texto: string }[];
+  /** Texto único do caso: só clientes anteriores ao M17. */
+  textoLaudo?: string;
 }
 
 // --- Processamento técnico (change add-technical-processing) -----------------------------
@@ -825,10 +885,13 @@ export interface BancadaProcessamento {
   editavel: boolean;
   macroscopia: {
     tipoMaterial: string | null;
+    /** Rota comum a todas as amostras; nula quando diferem (M15). */
     rotaProcessamento: RotaProcessamento | null;
     sobraEmFixador: boolean | null;
     responsavel: Responsavel;
     registradoEm: string | null;
+    /** Rota marcada em cada amostra na macroscopia (M15). */
+    rotasAmostras?: { codigoAmostra: string; numeroAmostra: string; rotaProcessamento: RotaProcessamento | null }[];
   } | null;
   /** Rota confirmada/ajustada e observações técnicas salvas no Processamento. */
   processamento?: DadosBancadaProcessamento | null;
@@ -910,15 +973,25 @@ export interface LaudoMacroscopicoVersao {
   autor: Responsavel;
   registradoEm: string;
   motivoCorrecao: string | null;
+  /** Textos por amostra desta versão (M17); `null` nos laudos de texto único (formato anterior). */
+  textosAmostras?: TextoLaudoAmostra[] | null;
   status: 'CONCLUIDO' | 'SUBSTITUIDO';
+}
+
+/** Texto do laudo de uma amostra, para o campo dela no AGHU, e a versão dele (M17). */
+export interface TextoLaudoAmostra extends AmostraMacroscopia {
+  texto: string;
+  versao: number;
 }
 
 export interface CorrecaoLaudoInput {
   numeroInterno: string;
   texto: string;
   motivo: string;
-  /** Versão vigente lida; se outra correção entrou antes, o servidor responde 409. */
+  /** Versão vigente lida (da amostra, quando `codigoAmostra` vem); se outra correção entrou antes, 409. */
   versaoVigente: number;
+  /** Amostra corrigida (M17); ausente só nos laudos de texto único. */
+  codigoAmostra?: string | null;
 }
 
 export interface LaudoMacroscopicoVersoes {

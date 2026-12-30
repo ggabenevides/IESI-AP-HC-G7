@@ -18,12 +18,24 @@ import type {
   RegistroMacroscopiaInput,
   Responsavel,
   SituacaoFilaMacroscopia,
+  SituacaoRecebimento,
+  CorrecaoLaudoInput,
+  LaudoMacroscopicoVersoes,
+  TextoLaudoAmostra,
 } from '../../../types/ap';
 import {
+  CAMPOS_MATERIAL_AMOSTRA,
+  camposMaterialDetalhe,
+  FRAGMENTOS_MAXIMO,
   JUSTIFICATIVAS_SEM_CASSETE,
+  materialAmostraEntrada,
+  materialConsolidado,
+  materialPorAmostra,
+  ordemAmostra,
   resumoClivagemAmostra,
   rotuloAmostra,
-  textoConsolidado,
+  textoAmostra,
+  textoDoCaso,
   totaisClivagem,
 } from '../../../helpers/laudoMacroscopia';
 import { ETAPAS, MOTIVOS_NC_BANCADA, TIPOS_NAO_CONFORMIDADE } from '../../../constants/ap';
@@ -66,6 +78,104 @@ export function itemFila(caso: CasoAp, ocorrencia: CasoEtapa): ItemFilaMacroscop
     situacao: ocorrencia.status as ItemFilaMacroscopia['situacao'],
     iniciadaEm: ocorrencia.iniciadaEm ?? null,
     responsavel: ocorrencia.responsavelInicio ?? null,
+    ...resumoRecebimento(caso, ocorrencia),
+  };
+}
+
+// --- Recebimento por amostra (M18), espelho do backend -------------------------------------
+
+interface RecebimentoMock {
+  codigoAmostra: string;
+  recebidaPor: Responsavel;
+  recebidaEm: string;
+  concluidaEm: string | null;
+  /** Texto do laudo gravado na conclusão parcial da pessoa. */
+  textoLaudo?: string;
+}
+
+const recebimentosMock = new Map<string, RecebimentoMock[]>();
+const chaveRecebimento = (caso: CasoAp, ocorrencia: CasoEtapa) => `${caso.numeroInterno}#${ocorrencia.sequencia}`;
+
+function recebimentosDa(caso: CasoAp, ocorrencia: CasoEtapa | null | undefined): Map<string, RecebimentoMock> {
+  if (!ocorrencia) return new Map();
+  return new Map((recebimentosMock.get(chaveRecebimento(caso, ocorrencia)) ?? []).map((item) => [item.codigoAmostra, item]));
+}
+
+const editavelPor = (item: RecebimentoMock | undefined, usuario?: Responsavel | null) =>
+  !!item && !!usuario && !item.concluidaEm && item.recebidaPor.login === usuario.login;
+
+function resumoRecebimento(caso: CasoAp, ocorrencia: CasoEtapa): Partial<ItemFilaMacroscopia> {
+  const linhas = [...recebimentosDa(caso, ocorrencia).values()];
+  const total = caso.quantidade || (caso.solicitacao.amostras ?? []).length;
+  return {
+    amostrasRecebidas: linhas.length ? linhas.length : ocorrencia.status === 'PENDENTE' ? 0 : total,
+    amostrasConcluidas: linhas.filter((item) => item.concluidaEm).length,
+    recebimentoPorAmostra: linhas.length > 0,
+    responsaveisAmostras: [...new Set(linhas.map((item) => item.recebidaPor.nome))].sort(),
+  };
+}
+
+function situacaoRecebimento(caso: CasoAp, ocorrencia: CasoEtapa | null | undefined, usuario?: Responsavel | null): SituacaoRecebimento {
+  const amostras = amostrasDoCaso(caso);
+  const recebimentos = recebimentosDa(caso, ocorrencia);
+  const inteiro = !!ocorrencia && ocorrencia.status !== 'PENDENTE' && recebimentos.size === 0;
+  return {
+    modo: inteiro ? 'INTEIRO' : recebimentos.size ? 'POR_AMOSTRA' : 'NAO_RECEBIDO',
+    total: amostras.length,
+    recebidas: inteiro ? amostras.length : recebimentos.size,
+    concluidas: [...recebimentos.values()].filter((item) => item.concluidaEm).length,
+    amostras: amostras.map((amostra) => {
+      const item = recebimentos.get(amostra.codigoAmostra);
+      return {
+        ...amostra,
+        recebidaPor: item?.recebidaPor ?? (inteiro ? ocorrencia?.responsavelInicio ?? null : null),
+        recebidaEm: item?.recebidaEm ?? (inteiro ? ocorrencia?.iniciadaEm ?? null : null),
+        concluidaEm: item?.concluidaEm ?? null,
+        minha: inteiro || editavelPor(item, usuario),
+      };
+    }),
+  };
+}
+
+function exigirAmostraEditavel(caso: CasoAp, ocorrencia: CasoEtapa, codigo: string, usuario: Responsavel): void {
+  const recebimentos = recebimentosDa(caso, ocorrencia);
+  if (!recebimentos.size || editavelPor(recebimentos.get(codigo), usuario)) return;
+  const numero = amostrasDoCaso(caso).find((item) => item.codigoAmostra === codigo)?.numeroAmostra ?? codigo;
+  const item = recebimentos.get(codigo);
+  if (!item) throw new ServiceError(409, `A amostra ${numero} ainda não foi recebida. Receba-a pela leitura do código na fila.`);
+  if (item.recebidaPor.login !== usuario.login) {
+    throw new ServiceError(403, `A amostra ${numero} foi recebida por ${item.recebidaPor.nome}; só essa pessoa pode alterá-la.`);
+  }
+  throw new ServiceError(409, `A amostra ${numero} já foi concluída e não pode ser alterada.`);
+}
+
+/** Rascunho único para várias pessoas: aplica só as amostras da pessoa, sobre a versão atual. */
+function entradaMesclada<T extends RegistroMacroscopiaInput>(input: T, usuario: Responsavel): T {
+  const caso = casoExistente(input.numeroInterno);
+  const ocorrencia = ocorrenciaAtiva(caso);
+  const recebimentos = recebimentosDa(caso, ocorrencia);
+  if (!ocorrencia || !recebimentos.size) return input;
+  const lista = registros.get(caso.numeroInterno) ?? [];
+  const atual = lista[lista.length - 1]?.situacao === 'RASCUNHO' ? materialPorAmostra(copia(lista[lista.length - 1])) : undefined;
+  const gravadas = new Map((atual?.descricoesAmostras ?? []).map((item) => [item.codigoAmostra, item]));
+  const enviadas = new Map(input.descricoesAmostras.map((item) => [item.codigoAmostra.trim().toUpperCase(), item]));
+  type Item = RegistroMacroscopiaInput['descricoesAmostras'][number];
+  const descricoesAmostras = amostrasDoCaso(caso).flatMap((amostra): Item[] => {
+    const codigo = amostra.codigoAmostra;
+    const enviada = enviadas.get(codigo);
+    if (editavelPor(recebimentos.get(codigo), usuario)) return enviada ? [enviada] : [];
+    const gravada = gravadas.get(codigo);
+    const normal = (valor: unknown) => (typeof valor === 'string' ? valor.trim() || null : valor ?? null);
+    const campos = ['texto', 'justificativaSemCassete', 'mascaraTextoId', ...CAMPOS_MATERIAL_AMOSTRA] as const;
+    const valor = (origem: unknown, campo: string) => (origem as Record<string, unknown> | undefined)?.[campo];
+    if (enviada && campos.some((campo) => normal(valor(enviada, campo)) !== normal(valor(gravada, campo)))) {
+      exigirAmostraEditavel(caso, ocorrencia, codigo, usuario);
+    }
+    return gravada ? [{ ...gravada, justificativaSemCassete: gravada.justificativaSemCassete ?? null }] : [];
+  });
+  return {
+    ...input, versao: atual?.versao ?? 0, descricoesAmostras,
+    tipoMaterial: null, medidas: null, pesoGramas: null, sobraEmFixador: null, rotaProcessamento: null,
   };
 }
 
@@ -164,8 +274,8 @@ function camposCassete(
 ) {
   const quantidade = input.quantidadeFragmentos ?? null;
   const varios = !!input.fragmentosVarios;
-  if (quantidade && varios) throw new ServiceError(422, 'Informe a quantidade de fragmentos (1 a 10) ou “Vários”, não os dois.');
-  if (quantidade !== null && (quantidade < 1 || quantidade > 10)) throw new ServiceError(400, "Erro de validação no campo 'quantidadeFragmentos'.");
+  if (quantidade && varios) throw new ServiceError(422, 'Informe a quantidade de fragmentos ou “Vários”, não os dois.');
+  if (quantidade !== null && (quantidade < 1 || quantidade > FRAGMENTOS_MAXIMO)) throw new ServiceError(400, "Erro de validação no campo 'quantidadeFragmentos'.");
   const ativas = new Set(coloracoesAtivasMock().map((item) => item.codigo));
   const coloracoes: string[] = [];
   for (const bruto of input.coloracoesEspeciais ?? []) {
@@ -225,11 +335,13 @@ export function casoExistente(numeroInterno: string): CasoAp {
   return caso;
 }
 
-function bancada(caso: CasoAp): BancadaMacroscopia {
+function bancada(caso: CasoAp, usuario?: Responsavel | null): BancadaMacroscopia {
   const ocorrencia = ocorrenciaAtiva(caso) ?? null;
   const lista = registros.get(caso.numeroInterno) ?? [];
   const ultimo = lista[lista.length - 1] ?? null;
   const registro = ocorrencia ? (ultimo?.situacao === 'RASCUNHO' ? ultimo : null) : (ultimo?.situacao === 'CONCLUIDO' ? ultimo : null);
+  const recebimentos = recebimentosDa(caso, ocorrencia);
+  const editavelCaso = ocorrencia?.status === 'EM_ANDAMENTO' && !STATUS_BLOQUEADOS[caso.status] && (!registro || registro.situacao === 'RASCUNHO');
   return {
     caso: copia({
       numeroInterno: caso.numeroInterno, tipoExame: caso.tipoExame, status: caso.status, etapaAtual: caso.etapaAtual,
@@ -238,8 +350,12 @@ function bancada(caso: CasoAp): BancadaMacroscopia {
     }),
     amostras: amostrasDoCaso(caso),
     ocorrencia: ocorrencia ? { ...ocorrencia } : null,
-    registro: registro ? copia(registro) : null,
-    editavel: ocorrencia?.status === 'EM_ANDAMENTO' && !STATUS_BLOQUEADOS[caso.status] && (!registro || registro.situacao === 'RASCUNHO'),
+    registro: registro ? materialPorAmostra(copia(registro)) : null,
+    editavel: editavelCaso,
+    recebimento: situacaoRecebimento(caso, ocorrencia, usuario),
+    amostrasEditaveis: amostrasDoCaso(caso)
+      .filter((amostra) => editavelCaso && (!recebimentos.size || editavelPor(recebimentos.get(amostra.codigoAmostra), usuario)))
+      .map((amostra) => amostra.codigoAmostra),
     cassetes: cassetesAtivos(caso.numeroInterno),
     laudos: copia(caso.laudoMacroscopico ?? []),
     catalogoColoracoes: coloracoesAtivasMock(),
@@ -270,7 +386,9 @@ function gravar(
     texto: entradas.get(amostra.codigoAmostra)?.texto ?? '',
     justificativaSemCassete: entradas.get(amostra.codigoAmostra)?.justificativaSemCassete ?? null,
     mascaraTextoId: entradas.get(amostra.codigoAmostra)?.mascaraTextoId ?? null,
+    ...materialAmostraEntrada(entradas.get(amostra.codigoAmostra), input),
   }));
+  const consolidado = materialConsolidado(descricoesAmostras);
   const lista = registros.get(caso.numeroInterno) ?? [];
   const atual = lista[lista.length - 1]?.situacao === 'RASCUNHO' ? lista[lista.length - 1] : undefined;
   if ((atual?.versao ?? 0) !== input.versao) {
@@ -280,9 +398,7 @@ function gravar(
   const registro: RegistroMacroscopia = {
     id: atual?.id ?? proximoRegistroId++, casoNumero: caso.numeroInterno, casoEtapaId: ocorrencia.sequencia,
     situacao: conclusao === undefined ? 'RASCUNHO' : 'CONCLUIDO', versao: input.versao + 1,
-    tipoMaterial: input.tipoMaterial?.trim() || null, descricoesAmostras,
-    descricaoMacroscopica: conclusao ?? null, sobraEmFixador: input.sobraEmFixador, pesoGramas: input.pesoGramas,
-    medidas: input.medidas?.trim() || null, rotaProcessamento: input.rotaProcessamento, responsavel: usuario,
+    ...consolidado, descricoesAmostras, descricaoMacroscopica: conclusao ?? null, responsavel: usuario,
     criadoEm: atual?.criadoEm ?? agora, atualizadoEm: agora, registradoEm: conclusao === undefined ? null : agora,
   };
   registros.set(caso.numeroInterno, atual ? [...lista.slice(0, -1), registro] : [...lista, registro]);
@@ -331,22 +447,105 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     return { registrada: true, ocorrencia: { ...ocorrencia }, assumidoPor: usuario, caso: montarCaso(caso) };
   },
 
-  async obterBancada(numeroInterno: string) {
+  async consultarRecebimento(codigo, usuario) {
     await latencia();
-    return bancada(casoExistente(numeroInterno));
+    const caso = localizarCaso(codigo);
+    if (STATUS_BLOQUEADOS[caso.status]) {
+      throw new ServiceError(409, `O caso ${caso.numeroInterno} está "${STATUS_BLOQUEADOS[caso.status]}" e não pode ser assumido na Macroscopia.`);
+    }
+    const ocorrencia = ocorrenciaAtiva(caso);
+    if (!ocorrencia) {
+      const etapaAtual = caso.etapaAtual ? ETAPAS[caso.etapaAtual] : 'nenhuma';
+      throw new ServiceError(409, `O caso ${caso.numeroInterno} não está na Macroscopia (etapa atual: ${etapaAtual}).`);
+    }
+    const amostras = amostrasDoCaso(caso);
+    const leitura = normalizarCodigo(codigo);
+    const sufixo = /^\d{10}$/.test(leitura) ? Number(leitura.slice(-3)) : /-(\d+)$/.exec(leitura)?.[1];
+    // O número interno é também o código da 1ª amostra; lido, indica o caso, não a amostra.
+    const amostraLida = leitura === caso.numeroInterno ? null : amostras.find((item) => item.codigoAmostra === leitura)?.codigoAmostra
+      ?? (sufixo !== undefined ? amostras.find((item) => Number(item.numeroAmostra) === Number(sufixo))?.codigoAmostra : undefined)
+      ?? null;
+    return {
+      numeroInterno: caso.numeroInterno, tipoExame: caso.tipoExame, urgente: caso.urgente,
+      nomePaciente: caso.solicitacao.nomePaciente, amostraLida, ...situacaoRecebimento(caso, ocorrencia, usuario),
+    };
   },
 
-  async salvarRascunho(input, usuario) {
+  async receberAmostras(codigo, selecao, usuario) {
+    const consulta = await this.consultarRecebimento(codigo, usuario);
+    const caso = casoExistente(consulta.numeroInterno);
+    const ocorrencia = ocorrenciaAtiva(caso)!;
+    const recebimentos = recebimentosDa(caso, ocorrencia);
+    if (consulta.modo === 'INTEIRO') {
+      throw new ServiceError(409, `O caso ${caso.numeroInterno} já foi recebido inteiro por ${ocorrencia.responsavelInicio?.nome ?? 'outra pessoa'} na Macroscopia.`);
+    }
+    const amostras = amostrasDoCaso(caso);
+    const livres = amostras.filter((item) => !recebimentos.has(item.codigoAmostra)).map((item) => item.codigoAmostra);
+    const marcadas = selecao === null ? livres : [...new Set(selecao.map(normalizarCodigo))];
+    for (const item of marcadas) {
+      const amostra = amostras.find((a) => a.codigoAmostra === item);
+      if (!amostra) throw new ServiceError(422, `A amostra ${item} não pertence a este caso.`);
+      const recebida = recebimentos.get(item);
+      if (recebida) throw new ServiceError(409, `A amostra ${amostra.numeroAmostra} já foi recebida por ${recebida.recebidaPor.nome}.`);
+    }
+    if (!marcadas.length) throw new ServiceError(selecao === null ? 409 : 422, selecao === null ? `Todas as amostras do caso ${caso.numeroInterno} já foram recebidas.` : 'Marque ao menos uma amostra a receber.');
+    if (!recebimentos.size && marcadas.length === amostras.length) {
+      const chegada = await this.registrarChegada(caso.numeroInterno, usuario);
+      return { ...(await this.consultarRecebimento(caso.numeroInterno, usuario)), registrada: chegada.registrada };
+    }
+    const agora = agoraIso();
+    const primeiro = ocorrencia.status === 'PENDENTE';
+    if (primeiro) {
+      Object.assign(ocorrencia, { status: 'EM_ANDAMENTO', iniciadaEm: agora, responsavelInicio: usuario });
+      caso.status = 'EM_MACROSCOPIA';
+    }
+    const novos = marcadas.map((codigoAmostra) => ({ codigoAmostra, recebidaPor: usuario, recebidaEm: agora, concluidaEm: null }));
+    recebimentosMock.set(chaveRecebimento(caso, ocorrencia), [...recebimentos.values(), ...novos]);
+    const numeros = amostras.filter((item) => marcadas.includes(item.codigoAmostra)).map((item) => item.numeroAmostra).join(', ');
+    registrarHistorico(caso, usuario, 'Macroscopia', primeiro ? 'ETAPA_RECEBIDA' : 'AMOSTRAS_RECEBIDAS',
+      primeiro ? 'Recebido na Macroscopia' : 'Amostras recebidas na Macroscopia',
+      `Amostra${marcadas.length === 1 ? '' : 's'} ${numeros} recebida${marcadas.length === 1 ? '' : 's'} por ${usuario.nome} (${recebimentos.size + novos.length} de ${amostras.length}).`);
+    registrarAuditoria(usuario, 'MACROSCOPIA_RECEBIMENTO_AMOSTRAS', `caso_ap:${caso.numeroInterno}`, null, { recebidas: novos });
+    return { ...(await this.consultarRecebimento(caso.numeroInterno, usuario)), registrada: true };
+  },
+
+  async obterBancada(numeroInterno: string, usuario?: Responsavel) {
     await latencia();
+    return bancada(casoExistente(numeroInterno), usuario);
+  },
+
+  async salvarRascunho(entradaOriginal, usuario) {
+    await latencia();
+    const casoAtual = casoExistente(entradaOriginal.numeroInterno);
+    const recebimentosAtuais = recebimentosDa(casoAtual, ocorrenciaAtiva(casoAtual));
+    const input = entradaMesclada(entradaOriginal, usuario);
+    if (recebimentosAtuais.size && ![...recebimentosAtuais.values()].some((item) => editavelPor(item, usuario))) {
+      throw new ServiceError(409, `Não há amostras suas a alterar no caso ${casoAtual.numeroInterno}.`);
+    }
     const { caso, registro } = gravar(input, usuario);
     registrarAuditoria(usuario, 'MACROSCOPIA_RASCUNHO', `caso_ap:${caso.numeroInterno}`, null, { versao: registro.versao });
     return copia(registro);
   },
 
-  async concluir(input, usuario) {
+  async concluir(entradaOriginal, usuario) {
     await latencia();
+    let input = entradaMesclada(entradaOriginal, usuario);
     const caso = casoExistente(input.numeroInterno);
     const amostras = amostrasDoCaso(caso);
+    // M18: com recebimento por amostra, cada pessoa conclui as suas; a última fecha o caso.
+    const ocorrenciaAtual = ocorrenciaAtiva(caso);
+    const recebimentos = recebimentosDa(caso, ocorrenciaAtual);
+    const minhas = [...recebimentos.values()].filter((item) => editavelPor(item, usuario)).map((item) => item.codigoAmostra);
+    if (recebimentos.size && !minhas.length) throw new ServiceError(409, `Não há amostras suas a concluir no caso ${caso.numeroInterno}.`);
+    const faltam = recebimentos.size
+      ? amostras.filter((item) => !minhas.includes(item.codigoAmostra) && !recebimentos.get(item.codigoAmostra)?.concluidaEm)
+      : [];
+    if (recebimentos.size) {
+      const proprios = (input.textosLaudo ?? []).filter((item) => minhas.includes(item.codigoAmostra.trim().toUpperCase()));
+      const alheios = [...recebimentos.values()].filter((item) => !minhas.includes(item.codigoAmostra) && item.textoLaudo)
+        .map((item) => ({ codigoAmostra: item.codigoAmostra, texto: item.textoLaudo! }));
+      input = { ...input, textosLaudo: [...proprios, ...alheios], textoLaudo: undefined };
+    }
     const entradas = new Map(input.descricoesAmostras.map((item) => [item.codigoAmostra, item]));
     const sequencia = ocorrenciaAtiva(caso)?.sequencia;
     const cassetes = cassetesAtivos(caso.numeroInterno).filter((item) => item.ocorrenciaMacroscopiaId === sequencia);
@@ -360,16 +559,21 @@ export const macroscopiaServiceMock: MacroscopiaService = {
         texto: entradas.get(amostra.codigoAmostra)?.texto.trim() ?? '',
         justificativaSemCassete: daAmostra.length ? null : entradas.get(amostra.codigoAmostra)?.justificativaSemCassete ?? null,
         mascaraTextoId: entradas.get(amostra.codigoAmostra)?.mascaraTextoId ?? null,
+        ...materialAmostraEntrada(entradas.get(amostra.codigoAmostra), input),
         cassetes: daAmostra,
       };
     });
+    const daAmostra = (item: DescricaoAmostraMacroscopia) => `a${rotuloAmostra(item).slice(1)}`;
+    const avaliadas = recebimentos.size ? descricoes.filter((item) => minhas.includes(item.codigoAmostra)) : descricoes;
     const pendencias = [
-      ...(input.tipoMaterial?.trim() ? [] : ['Informe o tipo de material.']),
-      ...descricoes.filter((item) => !item.texto).map((item) => `Descreva a a${rotuloAmostra(item).slice(1)}.`),
-      ...descricoes.filter((item) => temLacunaPendente(item.texto)).map((item) => `Preencha as lacunas da máscara na a${rotuloAmostra(item).slice(1)}.`),
-      ...(input.sobraEmFixador === null ? ['Informe se há sobra em fixador.'] : []),
-      ...(input.rotaProcessamento ? [] : ['Informe a rota de processamento.']),
-      ...descricoes.flatMap((item) => [
+      ...avaliadas.filter((item) => !item.tipoMaterial).map((item) => `Informe o tipo de material da ${daAmostra(item)}.`),
+      ...avaliadas.filter((item) => !item.texto).map((item) => `Descreva a a${rotuloAmostra(item).slice(1)}.`),
+      ...avaliadas.filter((item) => temLacunaPendente(item.texto)).map((item) => `Preencha as lacunas da máscara na a${rotuloAmostra(item).slice(1)}.`),
+      ...avaliadas.flatMap((item) => [
+        ...(item.sobraEmFixador === null || item.sobraEmFixador === undefined ? [`Informe se há sobra em fixador na ${daAmostra(item)}.`] : []),
+        ...(item.rotaProcessamento ? [] : [`Informe a rota de processamento da ${daAmostra(item)}.`]),
+      ]),
+      ...avaliadas.flatMap((item) => [
         ...(!item.cassetes?.length && !item.justificativaSemCassete ? [`Registre ao menos um cassete da a${rotuloAmostra(item).slice(1)} ou justifique a ausência.`] : []),
         ...(item.cassetes ?? []).filter((c) => !c.fragmentosVarios && !c.quantidadeFragmentos).map((c) => `Informe os fragmentos do cassete ${c.rotulo}.`),
       ]),
@@ -377,23 +581,50 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
     const nomesColoracoes = nomesColoracoesMock();
     const clivagem = (item: DescricaoAmostraMacroscopia) => resumoClivagemAmostra(item.cassetes ?? [], item.justificativaSemCassete, nomesColoracoes);
-    const laudo =
-      input.textoLaudo.trim() ||
-      textoConsolidado(
-        caso.numeroInterno,
-        descricoes.map((item) => ({ ...item, clivagem: clivagem(item) })),
-        {
-          tipoMaterial: input.tipoMaterial,
-          pesoGramas: input.pesoGramas,
-          medidas: input.medidas,
-          sobraEmFixador: input.sobraEmFixador,
-        },
-      );
+    if (faltam.length) {
+      // Conclusão parcial: grava o texto das amostras da pessoa e as fecha; o caso fica na Macroscopia.
+      const editadosParciais = new Map((input.textosLaudo ?? []).map((item) => [item.codigoAmostra.trim().toUpperCase(), item.texto.trim()]));
+      const agoraParcial = agoraIso();
+      for (const codigo of minhas) {
+        const item = descricoes.find((d) => d.codigoAmostra === codigo)!;
+        const texto = editadosParciais.get(codigo) || textoAmostra({ ...item, clivagem: clivagem(item) });
+        if (temLacunaPendente(texto)) throw new ServiceError(422, `Preencha as lacunas da máscara no texto da a${rotuloAmostra(item).slice(1)}.`);
+        Object.assign(recebimentos.get(codigo)!, { textoLaudo: texto, concluidaEm: agoraParcial });
+      }
+      gravar(input, usuario);
+      registrarHistorico(caso, usuario, 'Macroscopia', 'MACROSCOPIA_AMOSTRAS_CONCLUIDAS', 'Amostras concluídas na Macroscopia',
+        `Amostras concluídas por ${usuario.nome}. Faltam as amostras ${faltam.map((item) => item.numeroAmostra).join(', ')}.`);
+      registrarAuditoria(usuario, 'MACROSCOPIA_AMOSTRAS_CONCLUIDAS', `caso_ap:${caso.numeroInterno}`, null, { amostras: minhas });
+      return bancada(caso, usuario);
+    }
+    for (const codigo of minhas) recebimentos.get(codigo)!.concluidaEm = agoraIso();
+    // M17: um texto por amostra; o texto do caso junta todos. `textoLaudo` sozinho é o cliente antigo.
+    const editados = new Map((input.textosLaudo ?? []).map((item) => [item.codigoAmostra.trim().toUpperCase(), item.texto.trim()]));
+    const desconhecida = [...editados.keys()].find((codigo) => !descricoes.some((item) => item.codigoAmostra === codigo));
+    if (desconhecida) throw new ServiceError(422, `A amostra ${desconhecida} não pertence a este caso.`);
+    let laudo: string;
+    let textosAmostras: TextoLaudoAmostra[] | null = null;
+    if (input.textoLaudo?.trim() && !editados.size) {
+      laudo = input.textoLaudo.trim();
+      if (temLacunaPendente(laudo)) throw new ServiceError(422, 'Preencha as lacunas da máscara no texto do laudo.');
+    } else {
+      const versoesAnteriores = new Map((laudoVigente(caso)?.textosAmostras ?? []).map((item) => [item.codigoAmostra, item.versao]));
+      textosAmostras = [...descricoes].sort(ordemAmostra).map((item) => ({
+        codigoAmostra: item.codigoAmostra, numeroAmostra: item.numeroAmostra, descricaoMaterial: item.descricaoMaterial,
+        texto: editados.get(item.codigoAmostra) || textoAmostra({ ...item, clivagem: clivagem(item) }),
+        versao: (versoesAnteriores.get(item.codigoAmostra) ?? 0) + 1,
+      }));
+      const comLacuna = textosAmostras.filter((item) => temLacunaPendente(item.texto));
+      if (comLacuna.length) {
+        throw new ServiceError(422, comLacuna.map((item) => `Preencha as lacunas da máscara no texto da a${rotuloAmostra(item).slice(1)}.`).join(' '));
+      }
+      laudo = textoDoCaso(caso.numeroInterno, textosAmostras);
+    }
     const { registro } = gravar(input, usuario, laudo, descricoes);
     const ocorrencia = ocorrenciaAtiva(caso)!;
     const agora = agoraIso();
     registrarVersaoLaudo(caso, {
-      registroMacroscopiaId: registro.id, texto: laudo, autor: usuario, registradoEm: agora,
+      registroMacroscopiaId: registro.id, texto: laudo, textosAmostras, autor: usuario, registradoEm: agora,
       motivoCorrecao: laudoVigente(caso) ? 'Nova macroscopia após revisão da peça' : null,
     });
     Object.assign(ocorrencia, { status: 'CONCLUIDA', concluidaEm: agora, responsavelFim: usuario });
@@ -402,18 +633,14 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     caso.registros.push({
       etapa: 'MACROSCOPIA', titulo: 'Descrição macroscópica', texto: laudo, responsavel: usuario, registradoEm: agora,
       campos: [
-        { rotulo: 'Tipo de material', valor: registro.tipoMaterial ?? 'Não informado' },
-        ...(registro.pesoGramas !== null ? [{ rotulo: 'Peso', valor: `${registro.pesoGramas} g` }] : []),
-        ...(registro.medidas ? [{ rotulo: 'Medidas', valor: registro.medidas }] : []),
-        { rotulo: 'Sobra em fixador', valor: registro.sobraEmFixador ? 'Sim' : 'Não' },
-        { rotulo: 'Rota de processamento', valor: registro.rotaProcessamento ? ROTULOS_ROTA[registro.rotaProcessamento] : 'Não informada' },
+        ...camposMaterialDetalhe(descricoes),
         ...(cassetes.length ? [{ rotulo: 'Clivagem', valor: totaisClivagem(cassetes) }] : []),
       ],
     });
     registrarHistorico(caso, usuario, 'Macroscopia', 'MACROSCOPIA_CONCLUIDA', 'Macroscopia concluída',
       `Laudo da macroscopia registrado (${amostras.length} ${amostras.length === 1 ? 'amostra' : 'amostras'}, ${cassetes.length} ${cassetes.length === 1 ? 'cassete' : 'cassetes'}). Encaminhado para ${ETAPAS.PROCESSAMENTO}.`);
     registrarAuditoria(usuario, 'MACROSCOPIA_CONCLUIDA', `caso_ap:${caso.numeroInterno}`, null, { versao: registro.versao });
-    return bancada(caso);
+    return bancada(caso, usuario);
   },
 
   async criarCassete(input, usuario) {
@@ -424,8 +651,8 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     if (!amostra) throw new ServiceError(422, `A amostra ${codigoAmostra} não pertence a este caso.`);
     const ativos = cassetesAtivos(caso.numeroInterno);
     const rotulo = validarRotulo(input.rotulo || proximoRotulo(ativos), codigoAmostra, ativos);
+    // M16: a descrição é da amostra; o cassete novo não herda descrição.
     const campos = camposCassete(input);
-    if (campos.descricao === null && !ativos.some((item) => item.codigoAmostra === codigoAmostra)) campos.descricao = amostra.descricaoMaterial || null;
     const criado = novoCassete(caso, codigoAmostra, rotulo, campos, ocorrencia, usuario);
     sincronizarArvore(caso);
     registrarAuditoria(usuario, 'MACROSCOPIA_CASSETE_CRIADO', `item_material:${criado.codigo}`, null, { ...criado });
@@ -438,7 +665,8 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     const cassete = cassetedaOcorrencia(caso, input.codigo, ocorrencia);
     const anterior = { ...cassete };
     const rotulo = validarRotulo(input.rotulo, cassete.codigoAmostra, cassetesAtivos(caso.numeroInterno), cassete.codigo);
-    Object.assign(cassete, { rotulo, ...camposCassete(input, new Set(anterior.coloracoesEspeciais)) });
+    const campos = camposCassete(input, new Set(anterior.coloracoesEspeciais));
+    Object.assign(cassete, { rotulo, ...campos, descricao: campos.descricao ?? anterior.descricao ?? null });
     sincronizarArvore(caso);
     registrarAuditoria(usuario, 'MACROSCOPIA_CASSETE_ALTERADO', `item_material:${cassete.codigo}`, anterior, { ...cassete });
     return { cassetes: cassetesAtivos(caso.numeroInterno) };
@@ -450,8 +678,38 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     const cassete = cassetedaOcorrencia(caso, codigo, ocorrencia);
     const anterior = { ...cassete };
     cassete.removidoEm = agoraIso();
-    sincronizarArvore(caso);
     registrarAuditoria(usuario, 'MACROSCOPIA_CASSETE_REMOVIDO', `item_material:${cassete.codigo}`, anterior, { ...cassete });
+    // M16: a subdivisão que sobra sozinha volta à letra simples (A1 → A).
+    const letra = base(cassete.rotulo);
+    const restantes = (cassetesPorCaso.get(caso.numeroInterno) ?? []).filter((item) => !item.removidoEm && base(item.rotulo) === letra);
+    if (restantes.length === 1 && restantes[0].rotulo !== letra) {
+      const antes = { ...restantes[0] };
+      restantes[0].rotulo = letra;
+      registrarAuditoria(usuario, 'MACROSCOPIA_CASSETE_ALTERADO', `item_material:${antes.codigo}`, antes, { ...restantes[0] });
+    }
+    sincronizarArvore(caso);
+    return { cassetes: cassetesAtivos(caso.numeroInterno) };
+  },
+
+  async subdividirCassete(input, usuario) {
+    await latencia();
+    const { caso, ocorrencia } = clivagemEditavel(input.numeroInterno);
+    const origem = cassetedaOcorrencia(caso, input.codigo, ocorrencia);
+    const letra = base(origem.rotulo);
+    const antes = cassetesAtivos(caso.numeroInterno).filter((item) => base(item.rotulo) === letra);
+    let renomeado: CasseteMock | null = null;
+    if (origem.rotulo === letra) {
+      origem.rotulo = `${letra}1`;
+      renomeado = { ...origem };
+    }
+    const numeros = cassetesAtivos(caso.numeroInterno).filter((item) => base(item.rotulo) === letra).map((item) => ordemRotulo(item.rotulo) % 100);
+    const rotulo = `${letra}${Math.max(0, ...numeros) + 1}`;
+    if (!ROTULO_CASSETE.test(rotulo)) throw new ServiceError(422, `O cassete ${letra} já tem o máximo de subdivisões.`);
+    const criado = novoCassete(caso, origem.codigoAmostra, rotulo, {
+      quantidadeFragmentos: null, fragmentosVarios: false, descricao: null, coloracoesEspeciais: [],
+    }, ocorrencia, usuario);
+    sincronizarArvore(caso);
+    registrarAuditoria(usuario, 'MACROSCOPIA_CASSETE_SUBDIVIDIDO', `item_material:${origem.codigo}`, { cassetes: antes }, { renomeado, criado: { ...criado } });
     return { cassetes: cassetesAtivos(caso.numeroInterno) };
   },
 
@@ -519,6 +777,10 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     if (!texto) throw new ServiceError(422, 'O texto do laudo não pode ficar vazio.');
     const vigente = laudoVigente(caso);
     if (!vigente) throw new ServiceError(409, `O caso ${numero} ainda não tem laudo macroscópico.`);
+    if (vigente.textosAmostras?.length) return corrigirTextoAmostra(caso, vigente, input, texto, motivo, usuario);
+    if (input.codigoAmostra) {
+      throw new ServiceError(422, 'Este laudo está no formato anterior (texto único do caso): corrija o texto do caso, sem escolher amostra.');
+    }
     if (vigente.versao !== input.versaoVigente) {
       throw new ServiceError(409, `O laudo do caso ${numero} já está na versão ${vigente.versao}. Recarregue a página antes de corrigir.`);
     }
@@ -545,7 +807,7 @@ export const macroscopiaServiceMock: MacroscopiaService = {
       const ativos = cassetesAtivos(caso.numeroInterno);
       if (ativos.some((item) => item.codigoAmostra === amostra.codigoAmostra)) continue;
       criados.push(novoCassete(caso, amostra.codigoAmostra, proximoRotulo(ativos), {
-        quantidadeFragmentos: null, fragmentosVarios: false, descricao: amostra.descricaoMaterial || null, coloracoesEspeciais: [],
+        quantidadeFragmentos: null, fragmentosVarios: false, descricao: null, coloracoesEspeciais: [],
       }, ocorrencia, usuario));
     }
     if (criados.length) {
@@ -607,9 +869,47 @@ function laudoVigente(caso: CasoAp): LaudoMacroscopicoVersao | undefined {
 }
 
 /** Grava nova versão do laudo; a vigente, se houver, passa a SUBSTITUIDO. */
+/** Correção de uma amostra (M17): só ela sobe de versão; o texto do caso é refeito. */
+function corrigirTextoAmostra(
+  caso: CasoAp,
+  vigente: LaudoMacroscopicoVersao,
+  input: CorrecaoLaudoInput,
+  texto: string,
+  motivo: string,
+  usuario: Responsavel,
+): LaudoMacroscopicoVersoes {
+  const numero = caso.numeroInterno;
+  const codigo = (input.codigoAmostra ?? '').trim().toUpperCase();
+  if (!codigo) throw new ServiceError(422, 'Escolha a amostra cujo texto será corrigido.');
+  const retrato = (vigente.textosAmostras ?? []).map((item) => ({ ...item }));
+  const alvo = retrato.find((item) => item.codigoAmostra === codigo);
+  if (!alvo) throw new ServiceError(422, `A amostra ${codigo} não pertence a este caso.`);
+  const rotulo = rotuloAmostra(alvo);
+  if (alvo.versao !== input.versaoVigente) {
+    throw new ServiceError(409, `O texto da a${rotulo.slice(1)} já está na versão ${alvo.versao}. Recarregue a página antes de corrigir.`);
+  }
+  if (texto === alvo.texto.trim()) throw new ServiceError(422, 'O texto corrigido é igual ao da versão vigente.');
+  if (temLacunaPendente(texto)) throw new ServiceError(422, 'Preencha as lacunas da máscara no texto do laudo.');
+  const versaoAnterior = alvo.versao;
+  Object.assign(alvo, { texto, versao: alvo.versao + 1 });
+  const textoCaso = textoDoCaso(numero, retrato);
+  const nova = registrarVersaoLaudo(caso, {
+    registroMacroscopiaId: vigente.registroMacroscopiaId, texto: textoCaso, textosAmostras: retrato, autor: usuario,
+    registradoEm: agoraIso(), motivoCorrecao: `Amostra ${alvo.numeroAmostra}: ${motivo}`,
+  });
+  const registroMacro = [...caso.registros].reverse().find((item) => item.etapa === 'MACROSCOPIA');
+  if (registroMacro) registroMacro.texto = textoCaso;
+  registrarHistorico(caso, usuario, 'Macroscopia', 'LAUDO_MACROSCOPICO_CORRIGIDO', 'Laudo macroscópico corrigido',
+    `${rotulo}: versão ${alvo.versao} (substitui a versão ${versaoAnterior}). Motivo: ${motivo}`);
+  registrarAuditoria(usuario, 'MACROSCOPIA_LAUDO_CORRIGIDO', `caso_ap:${numero}`,
+    { versao: vigente.versao, amostra: codigo, versaoAmostra: versaoAnterior }, { versao: nova.versao, amostra: codigo, versaoAmostra: alvo.versao, motivo });
+  return { vigente: copia(nova), versoes: copia(caso.laudoMacroscopico ?? []) };
+}
+
 function registrarVersaoLaudo(
   caso: CasoAp,
-  dados: Pick<LaudoMacroscopicoVersao, 'registroMacroscopiaId' | 'texto' | 'autor' | 'registradoEm' | 'motivoCorrecao'>,
+  dados: Pick<LaudoMacroscopicoVersao, 'registroMacroscopiaId' | 'texto' | 'autor' | 'registradoEm' | 'motivoCorrecao'>
+    & { textosAmostras?: TextoLaudoAmostra[] | null },
 ): LaudoMacroscopicoVersao {
   const versoes = (caso.laudoMacroscopico ??= []);
   const vigente = laudoVigente(caso);

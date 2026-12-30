@@ -1,6 +1,6 @@
 <template>
-  <Card>
-    <div class="mb-2 flex flex-wrap items-center gap-3">
+  <component :is="embutido ? 'div' : Card">
+    <div v-if="!embutido" class="mb-2 flex flex-wrap items-center gap-3">
       <!-- Totais na linha de base do título, à direita dele (mesmo padrão da bancada do Processamento). -->
       <div class="flex flex-wrap items-baseline gap-x-3">
         <h3 class="text-lg font-bold text-gray-800">Clivagem em cassetes *</h3>
@@ -16,19 +16,27 @@
         </Button>
       </div>
     </div>
-    <p class="text-sm text-gray-500">
-      A numeração segue a sequência do caso. Para subdividir, use letra + número (ex.: A1, A2).
-    </p>
+    <p v-if="!embutido" class="text-sm text-gray-500">{{ AJUDA }}</p>
 
-    <section v-for="(amostra, indice) in amostras" :key="amostra.codigoAmostra" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
-             :aria-labelledby="`clivagem-amostra-${indice}`">
-      <div class="flex flex-wrap items-center gap-2">
-        <h4 :id="`clivagem-amostra-${indice}`" class="font-bold text-gray-800">{{ rotuloAmostra(amostra) }}</h4>
-        <Button v-if="editavel" size="sm" variant="secondary" class="ml-auto" :loading="ocupado === amostra.codigoAmostra"
+    <section v-for="(amostra, indice) in amostras" :key="amostra.codigoAmostra"
+             :class="embutido ? '' : 'mt-4 rounded-md border border-gray-200 bg-gray-50 p-3'"
+             :aria-labelledby="`clivagem-amostra-${amostra.codigoAmostra.replace(/[^A-Za-z0-9]/g, '-')}-${indice}`">
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h4 :id="`clivagem-amostra-${amostra.codigoAmostra.replace(/[^A-Za-z0-9]/g, '-')}-${indice}`"
+            :class="embutido ? 'form-label mb-0' : 'font-bold text-gray-800'">
+          {{ embutido ? 'Clivagem em cassetes *' : rotuloAmostra(amostra) }}
+        </h4>
+        <span v-if="embutido && daAmostra(amostra).length" class="text-xs text-gray-500">{{ totaisClivagem(daAmostra(amostra)) }}</span>
+        <Button v-if="editavel" size="sm" variant="secondary" class="ml-auto self-center" :loading="ocupado === amostra.codigoAmostra"
                 @click="adicionar(amostra)">
-          <PlusIcon class="mr-1 h-4 w-4" aria-hidden="true" /> Adicionar cassete
+          <PlusIcon class="mr-1 h-4 w-4" aria-hidden="true" /> Novo cassete
         </Button>
       </div>
+      <p v-if="embutido" class="text-xs text-gray-500">{{ AJUDA }}</p>
+      <!-- M16: a descrição é da amostra; aparece aqui para conferência (visita de 23/12, 0:59:20). -->
+      <p v-else-if="descricoes?.[amostra.codigoAmostra]?.trim()" class="mt-1 line-clamp-2 text-sm text-gray-600">
+        {{ descricoes[amostra.codigoAmostra] }}
+      </p>
 
       <ul v-if="daAmostra(amostra).length" class="mt-3 space-y-2">
         <CasseteLinha
@@ -40,16 +48,18 @@
           :nomes-coloracoes="nomesEfetivos"
           :editavel="editavel"
           :removendo="ocupado === cassete.codigo"
+          :subdividindo="ocupado === `subdividir:${cassete.codigo}`"
           :marcar-pendencias="marcarPendencias"
           :salvar="salvar"
           @remover="remover"
+          @subdividir="subdividir"
           @imprimir="(c) => emit('imprimir', c)"
         />
       </ul>
       <div v-else class="mt-3 max-w-md">
-        <label :for="`clivagem-justificativa-${indice}`" class="form-label">Sem cassete: justificativa</label>
+        <label :for="`clivagem-justificativa-${amostra.codigoAmostra.replace(/[^A-Za-z0-9]/g, '-')}`" class="form-label">Sem cassete: justificativa</label>
         <SelectBusca
-          :id="`clivagem-justificativa-${indice}`"
+          :id="`clivagem-justificativa-${amostra.codigoAmostra.replace(/[^A-Za-z0-9]/g, '-')}`"
           :model-value="justificativas[amostra.codigoAmostra] ?? ''"
           :opcoes="opcoesJustificativa"
           rotulo="Justificativa da amostra sem cassete"
@@ -60,7 +70,7 @@
       </div>
       <p v-if="erros[amostra.codigoAmostra]" class="mt-1 text-sm text-paper-danger-strong">{{ erros[amostra.codigoAmostra] }}</p>
     </section>
-  </Card>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -71,7 +81,7 @@ import Button from '../../Button.vue';
 import Card from '../../Card.vue';
 import SelectBusca from '../../SelectBusca.vue';
 import CasseteLinha from './CasseteLinha.vue';
-import { rotuloAmostra } from '../../../helpers/laudoMacroscopia';
+import { rotuloAmostra, totaisClivagem } from '../../../helpers/laudoMacroscopia';
 import { mensagemDeErro } from '../../../services/ap';
 import { useMacroscopiaStore } from '../../../stores/macroscopia';
 import type { AmostraMacroscopia, CasseteMacroscopia, ColoracaoEspecial, JustificativaSemCassete } from '../../../types/ap';
@@ -89,7 +99,13 @@ const props = defineProps<{
   erros: Record<string, string>;
   editavel: boolean;
   marcarPendencias: boolean;
+  /** Dentro do bloco da amostra (M16): sem cartão, título nem totais do caso. */
+  embutido?: boolean;
+  /** Descrição de cada amostra, exibida para conferência na clivagem do caso inteiro. */
+  descricoes?: Record<string, string>;
 }>();
+
+const AJUDA = 'A letra é a região da amostra, em sequência no caso. Para cortar mais cassetes da mesma região, use “+ subdividir”.';
 const emit = defineEmits<{
   (e: 'justificar', codigoAmostra: string, justificativa: JustificativaSemCassete | null): void;
   (e: 'imprimir', cassete: CasseteMacroscopia): void;
@@ -140,6 +156,10 @@ function adicionar(amostra: AmostraMacroscopia): void {
   executar(amostra.codigoAmostra, () =>
     store.criarCassete({ numeroInterno: props.numeroInterno, codigoAmostra: amostra.codigoAmostra }),
   ).catch(() => undefined);
+}
+
+function subdividir(cassete: CasseteMacroscopia): void {
+  executar(`subdividir:${cassete.codigo}`, () => store.subdividirCassete(props.numeroInterno, cassete.codigo)).catch(() => undefined);
 }
 
 function remover(cassete: CasseteMacroscopia): void {

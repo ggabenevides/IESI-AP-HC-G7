@@ -47,6 +47,16 @@
           <ExclamationTriangleIcon class="h-4 w-4" aria-hidden="true" />
           Somente urgentes
         </button>
+        <button
+          v-if="porAmostra"
+          type="button"
+          :aria-pressed="somenteNaoRecebidas"
+          :class="somenteNaoRecebidas ? 'border-paper-primary bg-paper-primary-soft text-paper-primary-strong' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'"
+          class="focus-ring inline-flex h-[38px] items-center gap-2 rounded-md border px-3 text-sm font-semibold transition active:scale-95"
+          @click="somenteNaoRecebidas = !somenteNaoRecebidas"
+        >
+          Com amostras não recebidas
+        </button>
         <p class="ml-auto flex h-[38px] items-center whitespace-nowrap text-sm text-gray-500" aria-live="polite">{{ contagem }}</p>
       </div>
 
@@ -85,20 +95,35 @@
           </template>
           <template #cell-material="{ item }">
             <span class="block max-w-56">{{ item.procedimento || 'Procedimento não informado' }}</span>
-            <span class="block max-w-56 text-xs text-gray-500">
+            <!-- Casos com muitas amostras: duas linhas e a lista completa na dica. -->
+            <span class="max-w-56 line-clamp-2 text-xs text-gray-500" :title="item.materiais.join('; ') || undefined">
               {{ item.quantidadeAmostras }} {{ item.quantidadeAmostras === 1 ? 'amostra' : 'amostras' }}{{ item.materiais.length ? ` · ${item.materiais.join('; ')}` : '' }}
             </span>
           </template>
           <template #cell-situacao="{ item }">
-            <Badge :variant="item.situacao === 'PENDENTE' ? 'warning' : 'info'" size="md">
-              {{ item.situacao === 'PENDENTE' ? 'Aguardando chegada' : 'Em andamento' }}
+            <Badge :variant="item.situacao === 'PENDENTE' || parcial(item) ? 'warning' : 'info'" size="md">
+              {{ item.situacao === 'PENDENTE' ? 'Aguardando chegada' : parcial(item) ? `Parcial (${item.amostrasRecebidas} de ${item.quantidadeAmostras})` : 'Em andamento' }}
             </Badge>
+            <span v-if="item.recebimentoPorAmostra && item.responsaveisAmostras?.length" class="mt-1 block text-xs text-gray-500">
+              Amostras com {{ item.responsaveisAmostras.join(', ') }}
+              <template v-if="item.amostrasConcluidas"> · {{ item.amostrasConcluidas }} concluída{{ item.amostrasConcluidas === 1 ? '' : 's' }}</template>
+            </span>
             <span class="mt-1 block text-xs text-gray-500">Na etapa há {{ tempoDecorrido(item.naEtapaDesde) }}</span>
-            <span v-if="item.responsavel" class="block text-xs text-gray-500">
+            <span v-if="item.responsavel && !item.recebimentoPorAmostra" class="block text-xs text-gray-500">
               {{ item.responsavel.nome }} · {{ formatarDataHora(item.iniciadaEm) }}
             </span>
           </template>
           <template #actions="{ item }">
+            <div class="flex flex-col items-stretch gap-1.5">
+            <Button
+              v-if="porAmostra && parcial(item)"
+              size="sm"
+              class="whitespace-nowrap"
+              :aria-label="`Receber amostras do caso ${item.numeroInterno}`"
+              @click="assumir(item.numeroInterno)"
+            >
+              Receber
+            </Button>
             <Button
               v-if="item.situacao === 'EM_ANDAMENTO'"
               size="sm"
@@ -119,6 +144,7 @@
             >
               Assumir
             </Button>
+            </div>
           </template>
         </DataTable>
       </div>
@@ -160,6 +186,11 @@ const props = defineProps<{
   situacao: SituacaoFilaMacroscopia;
   carregar: () => Promise<void>;
   registrarChegada: (codigo: string) => Promise<ResultadoChegadaMacroscopia>;
+  /**
+   * M18 (Macroscopia): a leitura e “Assumir” abrem a escolha das amostras em vez de assumir
+   * o caso inteiro; a fila mostra “Parcial (n de m)” e o filtro de amostras não recebidas.
+   */
+  aoLer?: (codigo: string) => void;
 }>();
 const emit = defineEmits<{ (e: 'update:situacao', valor: SituacaoFilaMacroscopia): void }>();
 
@@ -193,12 +224,20 @@ const colunas = [
 /** Filtros locais sobre a fila já carregada; a ordem do servidor (urgentes no topo) é mantida. */
 const busca = ref('');
 const somenteUrgentes = ref(false);
-const filtrando = computed(() => busca.value.trim() !== '' || somenteUrgentes.value);
+const somenteNaoRecebidas = ref(false);
+const porAmostra = computed(() => !!props.aoLer);
+const filtrando = computed(() => busca.value.trim() !== '' || somenteUrgentes.value || somenteNaoRecebidas.value);
+
+/** Alguma amostra ainda sem receber, com o caso já em andamento. */
+function parcial(item: ItemFilaMacroscopia): boolean {
+  return item.situacao === 'EM_ANDAMENTO' && (item.amostrasRecebidas ?? item.quantidadeAmostras) < item.quantidadeAmostras;
+}
 
 const filtrados = computed(() => {
   const termo = busca.value.trim().toUpperCase();
   return props.itens.filter((item) => {
     if (somenteUrgentes.value && !item.urgente) return false;
+    if (somenteNaoRecebidas.value && (item.amostrasRecebidas ?? item.quantidadeAmostras) >= item.quantidadeAmostras) return false;
     if (!termo) return true;
     const alvo = [item.numeroInterno, item.codigoSolicitacao, item.prontuario, item.nomePaciente];
     return alvo.some((valor) => String(valor ?? '').toUpperCase().includes(termo));
@@ -226,6 +265,11 @@ async function assumir(valor: string): Promise<void> {
   if (!leitura) {
     erroLeitura.value = 'Leia a etiqueta ou digite o número interno do caso.';
     componenteLeitura.value?.focar();
+    return;
+  }
+  if (props.aoLer) {
+    props.aoLer(leitura);
+    codigo.value = '';
     return;
   }
   assumindo.value = valor;

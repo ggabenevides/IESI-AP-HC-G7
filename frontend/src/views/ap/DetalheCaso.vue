@@ -230,6 +230,10 @@
             <div v-if="laudoVigente && authStore.hasPermission('macroscopia:corrigir_laudo')" class="mb-3 flex justify-end">
               <Button variant="secondary" @click="corrigindoLaudo = true">Corrigir laudo</Button>
             </div>
+            <!-- M17: laudos de texto único (antes do texto por amostra) não são divididos. -->
+            <p v-if="laudoVigente && !laudoVigente.textosAmostras?.length" class="mb-2 text-sm text-gray-600">
+              Laudo do caso (formato anterior): texto único, sem divisão por amostra.
+            </p>
             <RegistrosEtapa
               :registros="registrosDe(['MACROSCOPIA', 'CONGELACAO'])"
               :vazio="caso.tipoExame === 'CO' ? 'O exame intraoperatório (congelação) ainda não foi registrado para este caso.' : 'A macroscopia ainda não foi registrada para este caso.'"

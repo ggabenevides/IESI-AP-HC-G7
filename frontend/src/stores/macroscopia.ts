@@ -7,6 +7,7 @@ import type {
   BancadaMacroscopia,
   ClivagemMacroscopia,
   ConcluirMacroscopiaInput,
+  ConsultaRecebimento,
   CorrecaoLaudoInput,
   ItemFilaMacroscopia,
   NaoConformidadeMacroscopiaInput,
@@ -44,11 +45,22 @@ export const useMacroscopiaStore = defineStore('macroscopia', () => {
     return resultado;
   }
 
+  /** M18: leitura do código com a lista de amostras e recebimento das marcadas. */
+  async function consultarRecebimento(codigo: string): Promise<ConsultaRecebimento> {
+    return macroscopiaService.consultarRecebimento(codigo, responsavel.value);
+  }
+
+  async function receberAmostras(codigo: string, amostras: string[] | null): Promise<ConsultaRecebimento> {
+    const resultado = await macroscopiaService.receberAmostras(codigo, amostras, responsavel.value);
+    await carregarFila();
+    return resultado;
+  }
+
   /** Bancada aberta (caso, amostras e registro). */
   const bancada = ref<BancadaMacroscopia | null>(null);
 
   async function abrirBancada(numeroInterno: string): Promise<BancadaMacroscopia> {
-    bancada.value = await macroscopiaService.obterBancada(numeroInterno);
+    bancada.value = await macroscopiaService.obterBancada(numeroInterno, responsavel.value);
     return bancada.value;
   }
 
@@ -81,6 +93,10 @@ export const useMacroscopiaStore = defineStore('macroscopia', () => {
     return aplicarClivagem(await macroscopiaService.removerCassete(numeroInterno, codigo, responsavel.value));
   }
 
+  async function subdividirCassete(numeroInterno: string, codigo: string): Promise<ClivagemMacroscopia> {
+    return aplicarClivagem(await macroscopiaService.subdividirCassete({ numeroInterno, codigo }, responsavel.value));
+  }
+
   async function umCassetePorAmostra(numeroInterno: string): Promise<ClivagemMacroscopia> {
     return aplicarClivagem(await macroscopiaService.umCassetePorAmostra(numeroInterno, responsavel.value));
   }
@@ -97,8 +113,8 @@ export const useMacroscopiaStore = defineStore('macroscopia', () => {
   }
 
   return {
-    fila, situacao, carregando, carregarFila, registrarChegada, registrarNaoConformidade, corrigirLaudo,
+    fila, situacao, carregando, carregarFila, registrarChegada, consultarRecebimento, receberAmostras, registrarNaoConformidade, corrigirLaudo,
     bancada, abrirBancada, salvarRascunho, concluir,
-    criarCassete, alterarCassete, removerCassete, umCassetePorAmostra,
+    criarCassete, alterarCassete, removerCassete, subdividirCassete, umCassetePorAmostra,
   };
 });

@@ -14,6 +14,7 @@ import type {
   SituacaoFilaMacroscopia,
 } from '../../../types/ap';
 import { ETAPAS } from '../../../constants/ap';
+import { materialPorAmostra } from '../../../helpers/laudoMacroscopia';
 import { ServiceError, type ProcessamentoService } from '../types';
 import { coloracoesAtivasMock, nomesColoracoesLaminaMock } from './catalogoServiceMock';
 import {
@@ -89,7 +90,9 @@ function bancada(caso: CasoAp): BancadaProcessamento {
     editavel: ocorrencia?.status === 'EM_ANDAMENTO' && !STATUS_BLOQUEADOS[caso.status] && TIPOS_EXAME.has(caso.tipoExame),
     macroscopia: macro
       ? { tipoMaterial: macro.tipoMaterial, rotaProcessamento: macro.rotaProcessamento, sobraEmFixador: macro.sobraEmFixador,
-          responsavel: macro.responsavel, registradoEm: macro.registradoEm }
+          responsavel: macro.responsavel, registradoEm: macro.registradoEm,
+          rotasAmostras: materialPorAmostra(macro).descricoesAmostras.map(({ codigoAmostra, numeroAmostra, rotaProcessamento }) =>
+            ({ codigoAmostra, numeroAmostra, rotaProcessamento: rotaProcessamento ?? null })) }
       : null,
     processamento,
     cassetes,

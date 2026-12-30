@@ -5,6 +5,7 @@
  * (`./mock`); a integração com o backend troca apenas as implementações exportadas em `./index.ts`.
  */
 import type {
+  ConsultaRecebimento,
   AlterarCasseteInput,
   AnticorpoCatalogoItem,
   AnticorpoInput,
@@ -143,8 +144,13 @@ export interface MacroscopiaService {
   listarFila(situacao?: SituacaoFilaMacroscopia): Promise<ItemFilaMacroscopia[]>;
   /** Assume o caso pelo número interno, pelo código do item ou pela etiqueta AGHU (autor vem do token). */
   registrarChegada(codigo: string, usuario: Responsavel): Promise<ResultadoChegadaMacroscopia>;
+  /** M18: amostras do caso lido, quem já recebeu cada uma e a amostra da etiqueta. */
+  consultarRecebimento(codigo: string, usuario: Responsavel): Promise<ConsultaRecebimento>;
+  /** M18: recebe as amostras marcadas (`null`: todas as livres); todas de uma vez é a chegada de antes. */
+  receberAmostras(codigo: string, amostras: string[] | null, usuario: Responsavel): Promise<ConsultaRecebimento>;
   /** Caso, amostras e registro (rascunho em andamento ou último concluído). */
-  obterBancada(numeroInterno: string): Promise<BancadaMacroscopia>;
+  /** `usuario` (só no mock) decide as amostras editáveis; no backend vem do token. */
+  obterBancada(numeroInterno: string, usuario?: Responsavel): Promise<BancadaMacroscopia>;
   /** Grava o rascunho; lança 409 se a versão estiver desatualizada. */
   salvarRascunho(input: RegistroMacroscopiaInput, usuario: Responsavel): Promise<RegistroMacroscopia>;
   /** Valida, grava o laudo e encaminha à próxima etapa; lança 422 com as pendências. */
@@ -155,6 +161,8 @@ export interface MacroscopiaService {
   alterarCassete(input: AlterarCasseteInput, usuario: Responsavel): Promise<ClivagemMacroscopia>;
   /** Remoção lógica do cassete antes da conclusão. */
   removerCassete(numeroInterno: string, codigo: string, usuario: Responsavel): Promise<ClivagemMacroscopia>;
+  /** “+ subdividir” (M16): `A` vira `A1` e ganha `A2`; com `A1`…, cria o próximo número. */
+  subdividirCassete(input: { numeroInterno: string; codigo: string }, usuario: Responsavel): Promise<ClivagemMacroscopia>;
   /** Atalho: um cassete para cada amostra que ainda não tem. */
   umCassetePorAmostra(numeroInterno: string, usuario: Responsavel): Promise<ClivagemMacroscopia>;
   /** Não conformidade na bancada: devolve à Recepção ou cancela o exame, conforme o AGHU. */
