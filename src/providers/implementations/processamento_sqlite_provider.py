@@ -59,3 +59,16 @@ class ProcessamentoSqliteProvider(ProcessamentoProviderInterface):
         item.payload = json.dumps(dados, ensure_ascii=False)
         await self.session.flush()
         return _lamina(item)
+
+    async def marcar_cassete(self, codigo: str, alteracoes: dict[str, Any]) -> None:
+        # Mescla no JSON bruto: o mapeamento da Macroscopia normaliza rótulos legados ("Bloco A"),
+        # e regravar o cassete lido por ele mudaria o que a Macroscopia registrou.
+        item = await self.session.get(ApItemMaterial, codigo)
+        dados = json.loads(item.payload)
+        for chave, valor in alteracoes.items():
+            if valor is None:
+                dados.pop(chave, None)
+            else:
+                dados[chave] = valor
+        item.payload = json.dumps(dados, ensure_ascii=False)
+        await self.session.flush()

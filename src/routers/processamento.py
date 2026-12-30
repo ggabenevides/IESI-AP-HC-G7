@@ -25,7 +25,9 @@ from ..providers.interfaces.reception_provider_interface import ReceptionProvide
 from ..resources.database import get_app_db_session
 from ..schemas.macroscopia import RegistrarChegadaInput
 from ..schemas.processamento import (
+    AvisarFaltaCasseteInput,
     CasoProcessamentoInput,
+    ConferirCassetesInput,
     ConcluirProcessamentoInput,
     NaoConformidadeProcessamentoInput,
     NovaLaminaInput,
@@ -147,6 +149,40 @@ async def remover_lamina(
 ) -> dict[str, Any]:
     """Remoção lógica da lâmina antes da conclusão; depois dela, 409."""
     return await deps.controller.remover_lamina(numero, codigo, usuario, _ip_origem(request))
+
+
+@router.post("/conferencias")
+async def conferir_cassetes(
+    entrada: ConferirCassetesInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.PROCESSAMENTO_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Confere cassetes na bancada: pelo código lido, por uma lista ou todos (PT-0013)."""
+    return await deps.controller.conferir_cassetes(entrada.model_dump(by_alias=True), usuario, _ip_origem(request))
+
+
+@router.delete("/conferencias")
+async def desfazer_conferencia(
+    request: Request,
+    numero: str = Query(min_length=1, max_length=40, description="Número interno, ex.: HP-0001/26"),
+    codigo: str = Query(min_length=1, max_length=80, description="Código interno do cassete"),
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.PROCESSAMENTO_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Desfaz a conferência de um cassete ainda sem lâmina; com lâmina, 409."""
+    return await deps.controller.desfazer_conferencia(numero, codigo, usuario, _ip_origem(request))
+
+
+@router.post("/conferencias/falta")
+async def avisar_falta_cassete(
+    entrada: AvisarFaltaCasseteInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.PROCESSAMENTO_REGISTRAR)),
+    deps: _Dependencias = Depends(),
+) -> dict[str, Any]:
+    """Registra que o cassete não chegou e avisa a Macroscopia, sem rejeitar nem reabrir o caso."""
+    return await deps.controller.avisar_falta(entrada.model_dump(by_alias=True), usuario, _ip_origem(request))
 
 
 @router.post("/conclusao")

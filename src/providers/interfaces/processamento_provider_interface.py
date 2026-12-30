@@ -24,3 +24,11 @@ class ProcessamentoProviderInterface(ABC):
     @abstractmethod
     async def atualizar_lamina(self, codigo: str, dados: dict[str, Any]) -> dict[str, Any]:
         """Substitui o payload da lâmina (remoção lógica, por exemplo)."""
+
+    @abstractmethod
+    async def marcar_cassete(self, codigo: str, alteracoes: dict[str, Any]) -> None:
+        """Mescla chaves do Processamento (conferência, aviso de falta) no payload do cassete.
+
+        Só as chaves informadas mudam; valor `None` remove a chave. Os demais campos da
+        clivagem ficam como a Macroscopia gravou.
+        """

@@ -29,6 +29,7 @@ from .reception_controller import (
     _auditar,
     _evento_historico,
     agora_iso,
+    normalizar_codigo,
     responsavel_autenticado,
 )
 
@@ -141,6 +142,8 @@ class ProcessamentoController(EtapaSetorController):
             dados_proc = self._processamento_da_ocorrencia(caso, ultima_conclusao["id"])
         else:
             dados_proc = None
+        laminas = await self._laminas_ordenadas(numero, cassetes)
+        referencia = ocorrencia or ultima_conclusao
         return {
             "caso": {chave: caso.get(chave) for chave in (
                 "numeroInterno", "tipoExame", "status", "etapaAtual", "urgente", "procedimento",
@@ -155,8 +158,8 @@ class ProcessamentoController(EtapaSetorController):
                 for chave in ("tipoMaterial", "rotaProcessamento", "sobraEmFixador", "responsavel", "registradoEm")
             } if macro else None,
             "processamento": dados_proc,
-            "cassetes": cassetes,
-            "laminas": await self._laminas_ordenadas(numero, cassetes),
+            "cassetes": self._situacao_cassetes(cassetes, laminas, referencia["id"] if referencia else None),
+            "laminas": laminas,
             "catalogoColoracoes": await self._coloracoes_ativas_lamina(),
             "nomesColoracoes": await self._nomes_coloracoes_lamina(),
         }
@@ -231,18 +234,24 @@ class ProcessamentoController(EtapaSetorController):
         caso = await self._caso_existente(numero)
         numero = caso["numeroInterno"]
         ocorrencia = await self._ocorrencia_editavel(caso)
-        cassetes = await self._cassetes(numero)
         todas = await self.laminas.listar_laminas(numero, incluir_removidas=True)
+        cassetes = self._situacao_cassetes(await self._cassetes(numero), todas, ocorrencia["id"])
         com_lamina = {item["codigoCassete"] for item in todas if not item.get("removidoEm")}
+        sem_lamina = [cassete for cassete in cassetes if cassete["codigo"] not in com_lamina]
+        conferidos = [cassete for cassete in sem_lamina if cassete["conferencia"]]
+        if sem_lamina and not conferidos:
+            raise HTTPException(status_code=422, detail="Confira os cassetes antes de gerar as lâminas.")
         responsavel, agora = responsavel_autenticado(usuario), agora_iso()
         criadas = [
             await self._nova_lamina(numero, cassete, coloracao, ocorrencia, responsavel, agora, todas)
-            for cassete in cassetes if cassete["codigo"] not in com_lamina
+            for cassete in conferidos
             for coloracao in coloracoes_sugeridas(cassete)
         ]
         if criadas:
             await _auditar(self.session, usuario, ip, "PROCESSAMENTO_LAMINAS_SUGERIDAS", f"caso_ap:{numero}", None, {"laminas": criadas})
-        return await self._resposta_laminas(numero, criadas=len(criadas))
+        return await self._resposta_laminas(
+            numero, criadas=len(criadas), pendentesConferencia=len(sem_lamina) - len(conferidos),
+        )
 
     async def criar_lamina(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
         """Lâmina avulsa (nova lâmina ou coloração a mais) sob um cassete do caso."""
@@ -256,6 +265,9 @@ class ProcessamentoController(EtapaSetorController):
         cassete = next((item for item in await self._cassetes(numero) if item["codigo"] == codigo_cassete), None)
         if cassete is None:
             raise HTTPException(status_code=422, detail=f"O cassete {codigo_cassete} não pertence a este caso.")
+        todas_antes = await self.laminas.listar_laminas(numero)
+        if not self._situacao_cassetes([cassete], todas_antes, ocorrencia["id"])[0]["conferencia"]:
+            raise HTTPException(status_code=422, detail=f"Confira o cassete {cassete['rotulo']} antes de gerar lâminas.")
         coloracao = entrada["coloracao"].strip().upper()
         codigos_ativos = {item["codigo"] for item in await self._coloracoes_ativas_lamina()}
         if coloracao not in codigos_ativos:
@@ -340,8 +352,12 @@ class ProcessamentoController(EtapaSetorController):
         if not cassetes:
             raise HTTPException(status_code=422, detail="O caso não tem cassetes registrados na Macroscopia; não há lâminas a gerar.")
         pendencias = [
-            f"Gere ao menos uma lâmina do cassete {cassete['rotulo']}."
-            for cassete in cassetes
+            (
+                f"Gere ao menos uma lâmina do cassete {cassete['rotulo']}."
+                if cassete["conferencia"]
+                else f"Confira o cassete {cassete['rotulo']} (ou aguarde a chegada, se a falta foi avisada)."
+            )
+            for cassete in self._situacao_cassetes(cassetes, laminas, ocorrencia["id"])
             if not any(item["codigoCassete"] == cassete["codigo"] for item in laminas)
         ]
         if pendencias:
@@ -428,6 +444,164 @@ class ProcessamentoController(EtapaSetorController):
             },
         )
         return await self.obter_bancada(numero)
+
+    # --- PT-0013: conferência e recebimento dos cassetes na bancada -----------------------------
+    #
+    # A conferência e o aviso de falta ficam no próprio cassete, presos à ocorrência do
+    # Processamento: num retorno à Macroscopia, a passagem seguinte confere tudo de novo.
+
+    @staticmethod
+    def _da_ocorrencia(valor: Any, ocorrencia_id: int | None) -> dict[str, Any] | None:
+        """Registro de conferência ou de falta, se for da passagem indicada."""
+        if not isinstance(valor, dict) or ocorrencia_id is None or valor.get("ocorrenciaId") != ocorrencia_id:
+            return None
+        return {chave: item for chave, item in valor.items() if chave != "ocorrenciaId"}
+
+    def _situacao_cassetes(
+        self, cassetes: list[dict[str, Any]], laminas: list[dict[str, Any]], ocorrencia_id: int | None
+    ) -> list[dict[str, Any]]:
+        """Acrescenta `conferencia` e `falta` a cada cassete, válidas só para a passagem indicada.
+
+        Cassete com lâmina desta passagem (ou lâmina antiga, sem passagem, da carga de
+        demonstração) conta como conferido: as lâminas geradas antes da conferência existir
+        continuam valendo.
+        """
+        com_lamina = {
+            item["codigoCassete"] for item in laminas
+            if not item.get("removidoEm")
+            and ocorrencia_id is not None
+            and item.get("ocorrenciaProcessamentoId") in (ocorrencia_id, None)
+        }
+        situacao = []
+        for cassete in cassetes:
+            conferencia = self._da_ocorrencia(cassete.get("conferencia"), ocorrencia_id)
+            if conferencia is None and cassete["codigo"] in com_lamina:
+                conferencia = {"conferidoPor": None, "conferidoEm": None, "implicita": True}
+            elif conferencia is not None:
+                conferencia["implicita"] = False
+            situacao.append({**cassete, "conferencia": conferencia, "falta": self._da_ocorrencia(cassete.get("falta"), ocorrencia_id)})
+        return situacao
+
+    @staticmethod
+    def _cassetes_alvo(
+        cassetes: list[dict[str, Any]], codigos: list[str] | None, leitura: str | None
+    ) -> list[dict[str, Any]]:
+        """Cassetes indicados pela leitura, pela lista de códigos ou, sem nenhum dos dois, todos."""
+        por_codigo = {item["codigo"]: item for item in cassetes}
+        if leitura:
+            lido = normalizar_codigo(leitura)
+            if lido not in por_codigo:
+                raise HTTPException(status_code=422, detail=f"O código {lido} não é de um cassete deste caso.")
+            return [por_codigo[lido]]
+        if codigos:
+            pedidos = [normalizar_codigo(item) for item in codigos]
+            estranhos = [item for item in pedidos if item not in por_codigo]
+            if estranhos:
+                raise HTTPException(status_code=422, detail=f"Cassete(s) que não pertencem a este caso: {', '.join(estranhos)}.")
+            return [por_codigo[item] for item in dict.fromkeys(pedidos)]
+        return list(cassetes)
+
+    async def _conferir(
+        self, caso: dict[str, Any], ocorrencia: dict[str, Any], alvos: list[dict[str, Any]],
+        usuario: dict[str, Any], ip: str | None,
+    ) -> list[dict[str, Any]]:
+        """Marca como conferidos os alvos ainda pendentes; devolve os que mudaram."""
+        numero = caso["numeroInterno"]
+        laminas = await self.laminas.listar_laminas(numero)
+        pendentes = [item for item in self._situacao_cassetes(alvos, laminas, ocorrencia["id"]) if not item["conferencia"]]
+        if not pendentes:
+            return []
+        responsavel, agora = responsavel_autenticado(usuario), agora_iso()
+        for cassete in pendentes:
+            await self.laminas.marcar_cassete(cassete["codigo"], {
+                "conferencia": {"ocorrenciaId": ocorrencia["id"], "conferidoPor": responsavel, "conferidoEm": agora},
+            })
+        avisados = [item for item in pendentes if item["falta"]]
+        if avisados:
+            rotulos = ", ".join(item["rotulo"] for item in avisados)
+            await self.casos.adicionar_historico(numero, _evento_historico(
+                responsavel, "CASSETE_RECEBIDO_APOS_FALTA", "Cassete recebido após aviso de falta",
+                f"Cassete{'s' if len(avisados) > 1 else ''} {rotulos} conferido{'s' if len(avisados) > 1 else ''} no Processamento.",
+                setor=SETOR_PROCESSAMENTO, ocorrido_em=agora,
+            ))
+        await _auditar(
+            self.session, usuario, ip, "PROCESSAMENTO_CASSETES_CONFERIDOS", f"caso_ap:{numero}",
+            None, {"ocorrenciaId": ocorrencia["id"], "cassetes": [item["codigo"] for item in pendentes]},
+        )
+        return pendentes
+
+    async def conferir_cassetes(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
+        """Confere cassetes na bancada: pela leitura do código, por uma lista ou todos ("receber todos")."""
+        caso = await self._caso_existente(entrada["numeroInterno"])
+        ocorrencia = await self._ocorrencia_editavel(caso)
+        alvos = self._cassetes_alvo(await self._cassetes(caso["numeroInterno"]), entrada.get("codigos"), entrada.get("leitura"))
+        if not alvos:
+            raise HTTPException(status_code=422, detail="O caso não tem cassetes registrados na Macroscopia.")
+        conferidos = await self._conferir(caso, ocorrencia, alvos, usuario, ip)
+        return {**await self.obter_bancada(caso["numeroInterno"]), "conferidosAgora": [item["rotulo"] for item in conferidos]}
+
+    async def _cassete_da_bancada(self, caso: dict[str, Any], ocorrencia: dict[str, Any], codigo: str) -> dict[str, Any]:
+        numero = caso["numeroInterno"]
+        lido = normalizar_codigo(codigo)
+        cassete = next((item for item in await self._cassetes(numero) if item["codigo"] == lido), None)
+        if cassete is None:
+            raise HTTPException(status_code=404, detail=f"Cassete {lido} não encontrado no caso {numero}.")
+        return self._situacao_cassetes([cassete], await self.laminas.listar_laminas(numero), ocorrencia["id"])[0]
+
+    async def desfazer_conferencia(self, numero: str, codigo: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
+        """Desfaz uma conferência marcada por engano, enquanto o cassete não tem lâmina."""
+        caso = await self._caso_existente(numero)
+        ocorrencia = await self._ocorrencia_editavel(caso)
+        cassete = await self._cassete_da_bancada(caso, ocorrencia, codigo)
+        if not cassete["conferencia"]:
+            raise HTTPException(status_code=409, detail=f"O cassete {cassete['rotulo']} não está conferido.")
+        if cassete["conferencia"]["implicita"] or any(
+            item["codigoCassete"] == cassete["codigo"] for item in await self.laminas.listar_laminas(caso["numeroInterno"])
+        ):
+            raise HTTPException(status_code=409, detail=f"O cassete {cassete['rotulo']} já tem lâmina; remova as lâminas antes de desfazer a conferência.")
+        await self.laminas.marcar_cassete(cassete["codigo"], {"conferencia": None})
+        await _auditar(
+            self.session, usuario, ip, "PROCESSAMENTO_CONFERENCIA_DESFEITA", f"item_material:{cassete['codigo']}",
+            {"conferencia": cassete["conferencia"]}, {"conferencia": None},
+        )
+        return await self.obter_bancada(caso["numeroInterno"])
+
+    async def avisar_falta(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
+        """Registra que o cassete não chegou e avisa a Macroscopia, sem rejeitar nem reabrir o caso."""
+        caso = await self._caso_existente(entrada["numeroInterno"])
+        numero = caso["numeroInterno"]
+        ocorrencia = await self._ocorrencia_editavel(caso)
+        cassete = await self._cassete_da_bancada(caso, ocorrencia, entrada["codigoCassete"])
+        if cassete["conferencia"]:
+            raise HTTPException(status_code=409, detail=f"O cassete {cassete['rotulo']} já foi conferido.")
+        if cassete["falta"]:
+            raise HTTPException(status_code=409, detail=f"A falta do cassete {cassete['rotulo']} já foi avisada.")
+        observacao = (entrada.get("observacao") or "").strip() or None
+        responsavel, agora = responsavel_autenticado(usuario), agora_iso()
+        falta = {"ocorrenciaId": ocorrencia["id"], "avisadoPor": responsavel, "avisadoEm": agora, "observacao": observacao}
+        await self.laminas.marcar_cassete(cassete["codigo"], {"falta": falta})
+        await self.casos.adicionar_historico(numero, _evento_historico(
+            responsavel, "CASSETE_FALTANTE", "Cassete não recebido no Processamento",
+            f"O cassete {cassete['rotulo']} não chegou à bancada do Processamento; Macroscopia avisada."
+            + (f" Observação: {observacao}" if observacao else ""),
+            setor=SETOR_PROCESSAMENTO, ocorrido_em=agora,
+        ))
+        await _auditar(
+            self.session, usuario, ip, "PROCESSAMENTO_CASSETE_FALTANTE", f"item_material:{cassete['codigo']}",
+            None, {"falta": falta},
+        )
+        return await self.obter_bancada(numero)
+
+    async def registrar_chegada(self, codigo: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
+        """Assume o caso; se o código lido for de um cassete, ele já fica conferido."""
+        resultado = await super().registrar_chegada(codigo, usuario, ip)
+        caso, ocorrencia = resultado["caso"], resultado["ocorrencia"]
+        lido = normalizar_codigo(codigo)
+        cassete = next((item for item in await self._cassetes(caso["numeroInterno"]) if item["codigo"] == lido), None)
+        if cassete is not None and ocorrencia.get("status") == "EM_ANDAMENTO":
+            conferidos = await self._conferir(caso, ocorrencia, [cassete], usuario, ip)
+            resultado["cassetesConferidos"] = [item["rotulo"] for item in conferidos]
+        return resultado
 
     async def registrar_nao_conformidade(
         self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None
