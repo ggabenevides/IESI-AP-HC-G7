@@ -3,7 +3,10 @@ import { ref } from 'vue';
 import { useResponsavel } from '../composables/useResponsavel';
 import { processamentoService } from '../services/ap';
 import type {
+  AvisarFaltaCasseteInput,
   BancadaProcessamento,
+  ConferirCassetesInput,
+  ResultadoConferenciaCassetes,
   ConcluirProcessamentoInput,
   ItemFilaMacroscopia,
   LaminasProcessamento,
@@ -76,6 +79,22 @@ export const useProcessamentoStore = defineStore('processamento', () => {
     return bancada.value;
   }
 
+  async function conferirCassetes(input: ConferirCassetesInput): Promise<ResultadoConferenciaCassetes> {
+    const resultado = await processamentoService.conferirCassetes(input, responsavel.value);
+    bancada.value = resultado;
+    return resultado;
+  }
+
+  async function desfazerConferencia(numeroInterno: string, codigoCassete: string): Promise<BancadaProcessamento> {
+    bancada.value = await processamentoService.desfazerConferencia(numeroInterno, codigoCassete, responsavel.value);
+    return bancada.value;
+  }
+
+  async function avisarFaltaCassete(input: AvisarFaltaCasseteInput): Promise<BancadaProcessamento> {
+    bancada.value = await processamentoService.avisarFaltaCassete(input, responsavel.value);
+    return bancada.value;
+  }
+
   async function registrarNaoConformidade(
     input: NaoConformidadeProcessamentoInput,
   ): Promise<ResultadoNaoConformidadeProcessamento> {
@@ -85,6 +104,6 @@ export const useProcessamentoStore = defineStore('processamento', () => {
   return {
     fila, situacao, carregando, carregarFila, registrarChegada,
     bancada, abrirBancada, salvarBancada, gerarLaminasSugeridas, criarLamina, removerLamina, concluir,
-    registrarNaoConformidade,
+    conferirCassetes, desfazerConferencia, avisarFaltaCassete, registrarNaoConformidade,
   };
 });

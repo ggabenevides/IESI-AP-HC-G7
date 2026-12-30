@@ -641,6 +641,8 @@ export interface ResultadoChegadaMacroscopia {
   ocorrencia: CasoEtapa;
   assumidoPor?: Responsavel | null;
   caso: CasoAp;
+  /** Processamento (PT-0013): rótulos dos cassetes conferidos pela leitura do código na chegada. */
+  cassetesConferidos?: string[];
 }
 
 /** Rota inicial do processamento indicada na macroscopia (`registro_macroscopia.rota_processamento`). */
@@ -832,7 +834,7 @@ export interface BancadaProcessamento {
   } | null;
   /** Rota confirmada/ajustada e observações técnicas salvas no Processamento. */
   processamento?: DadosBancadaProcessamento | null;
-  cassetes: CasseteMacroscopia[];
+  cassetes: CasseteProcessamento[];
   laminas: LaminaProcessamento[];
   /** H&E e colorações especiais ativas, em código. */
   catalogoColoracoes: ColoracaoEspecial[];
@@ -844,6 +846,48 @@ export interface BancadaProcessamento {
 export interface LaminasProcessamento {
   laminas: LaminaProcessamento[];
   criadas?: number;
+  /** Cassetes sem lâmina que a sugestão pulou por ainda não estarem conferidos. */
+  pendentesConferencia?: number;
+}
+
+/**
+ * Conferência do cassete na bancada do Processamento (PT-0013), válida só na passagem atual.
+ * `implicita`: o cassete já tinha lâmina desta passagem (ou legada) antes da conferência existir.
+ */
+export interface ConferenciaCassete {
+  conferidoPor: Responsavel | null;
+  conferidoEm: string | null;
+  implicita: boolean;
+}
+
+/** Cassete que não chegou à bancada: a Macroscopia foi avisada, sem rejeitar o caso. */
+export interface FaltaCassete {
+  avisadoPor: Responsavel;
+  avisadoEm: string;
+  observacao: string | null;
+}
+
+export interface CasseteProcessamento extends CasseteMacroscopia {
+  conferencia: ConferenciaCassete | null;
+  falta: FaltaCassete | null;
+}
+
+/** Sem `leitura` nem `codigos`, confere todos os cassetes do caso. */
+export interface ConferirCassetesInput {
+  numeroInterno: string;
+  codigos?: string[];
+  leitura?: string;
+}
+
+export interface ResultadoConferenciaCassetes extends BancadaProcessamento {
+  /** Rótulos que passaram a conferidos nesta chamada (vazio se já estavam). */
+  conferidosAgora: string[];
+}
+
+export interface AvisarFaltaCasseteInput {
+  numeroInterno: string;
+  codigoCassete: string;
+  observacao?: string | null;
 }
 
 export interface NovaLaminaInput {

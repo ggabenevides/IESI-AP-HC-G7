@@ -116,7 +116,7 @@
       <Card>
         <div class="mb-2 flex flex-wrap items-center gap-3">
           <div class="flex flex-wrap items-baseline gap-x-3">
-            <h3 class="text-lg font-bold text-gray-800">Lâminas por cassete *</h3>
+            <h3 class="text-lg font-bold text-gray-800">Cassetes e lâminas *</h3>
             <span class="text-sm text-gray-500" aria-live="polite">{{ totais }}</span>
           </div>
           <div class="ml-auto flex flex-wrap items-center gap-2">
@@ -129,62 +129,116 @@
               <PrinterIcon class="mr-1.5 h-4 w-4" aria-hidden="true" /> Imprimir tudo
             </Button>
             <Button v-if="bancada.editavel && bancada.cassetes.length" size="sm" variant="secondary"
-                    :loading="ocupado === 'sugeridas'" @click="gerarSugeridas">
+                    :loading="ocupado === 'sugeridas'" :disabled="ocupado !== null || !conferidos.length" @click="gerarSugeridas">
               Gerar lâminas sugeridas
             </Button>
           </div>
         </div>
         <p class="text-sm text-gray-500">
-          Padrão: 1 H&amp;E por cassete + 1 lâmina por coloração especial.
+          Confira cada cassete recebido antes de gerar as lâminas. Padrão: 1 H&amp;E por cassete + 1 lâmina por coloração especial.
         </p>
+
+        <form v-if="bancada.editavel && bancada.cassetes.length" novalidate
+              class="mt-3 flex flex-wrap items-end gap-2 rounded-md border border-gray-200 p-3" @submit.prevent="conferirLeitura">
+          <div class="min-w-0 grow basis-56">
+            <label for="proc-leitura-cassete" class="form-label">Ler código do cassete</label>
+            <input id="proc-leitura-cassete" ref="campoLeitura" v-model="leitura" type="text" autocomplete="off"
+                   class="form-control" placeholder="Leia a etiqueta ou digite o código" :disabled="ocupado !== null" />
+          </div>
+          <Button type="submit" size="sm" :disabled="!leitura.trim() || ocupado !== null" :loading="ocupado === 'leitura'">
+            Conferir
+          </Button>
+          <Button size="sm" variant="outline" :disabled="!pendentes.length || ocupado !== null"
+                  :loading="ocupado === 'todos'" @click="conferirTodos">
+            Conferir todos
+          </Button>
+          <p class="w-full text-sm text-gray-600" aria-live="polite">{{ resumoConferencia }}</p>
+        </form>
         <Alert v-if="!bancada.cassetes.length" variant="warning" class="mt-3">
           Nenhum cassete registrado na Macroscopia para este caso.
         </Alert>
 
-        <section v-for="cassete in bancada.cassetes" :key="cassete.codigo" class="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3"
-                 :aria-labelledby="`proc-cassete-${idDe(cassete.codigo)}`">
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h4 :id="`proc-cassete-${idDe(cassete.codigo)}`" class="font-bold text-gray-800">Cassete {{ cassete.rotulo }}</h4>
-            <span class="text-sm text-gray-600">{{ amostraDe(cassete.codigoAmostra) }}</span>
-            <span v-if="textoFragmentos(cassete)" class="text-xs text-gray-500">{{ textoFragmentos(cassete) }}</span>
-            <span v-if="cassete.coloracoesEspeciais.length" class="text-xs font-bold text-paper-primary-strong">
-              Solicitado: {{ cassete.coloracoesEspeciais.map(nomeColoracao).join(', ') }}
-            </span>
-          </div>
+        <div v-for="grupo in gruposAmostra" :key="grupo.codigoAmostra" class="mt-4">
+          <h4 class="text-sm font-bold uppercase tracking-wide text-gray-600">{{ grupo.rotulo }}</h4>
+          <section v-for="cassete in grupo.cassetes" :key="cassete.codigo" class="mt-2 rounded-md border bg-gray-50 p-3"
+                   :class="cassete.falta && !cassete.conferencia ? 'border-paper-warning/60' : 'border-gray-200'"
+                   :aria-labelledby="`proc-cassete-${idDe(cassete.codigo)}`">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h5 :id="`proc-cassete-${idDe(cassete.codigo)}`" class="font-bold text-gray-800">Cassete {{ cassete.rotulo }}</h5>
+              <span v-if="textoFragmentos(cassete)" class="text-xs text-gray-500">{{ textoFragmentos(cassete) }}</span>
+              <span v-if="cassete.coloracoesEspeciais.length" class="text-xs font-bold text-paper-primary-strong">
+                Solicitado: {{ cassete.coloracoesEspeciais.map(nomeColoracao).join(', ') }}
+              </span>
+              <Badge v-if="cassete.conferencia" variant="success" class="gap-1">
+                <CheckCircleIcon class="h-4 w-4 shrink-0" aria-hidden="true" /> Conferido
+              </Badge>
+              <Badge v-else-if="cassete.falta" variant="warning" class="gap-1">
+                <ExclamationTriangleIcon class="h-4 w-4 shrink-0" aria-hidden="true" /> Não recebido · Macroscopia avisada
+              </Badge>
+              <Badge v-else-if="bancada.ocorrencia" variant="default">Aguardando conferência</Badge>
+            </div>
+            <p v-if="cassete.conferencia && !cassete.conferencia.implicita" class="mt-1 text-xs text-gray-500">
+              Conferido por {{ cassete.conferencia.conferidoPor?.nome }} · {{ formatarDataHora(cassete.conferencia.conferidoEm) }}
+              <template v-if="cassete.falta"> · falta avisada antes, por {{ cassete.falta.avisadoPor.nome }}</template>
+            </p>
+            <p v-else-if="cassete.conferencia?.implicita" class="mt-1 text-xs text-gray-500">Lâminas geradas antes da conferência por cassete.</p>
+            <p v-else-if="cassete.falta" class="mt-1 text-xs text-paper-warning-strong">
+              Avisado por {{ cassete.falta.avisadoPor.nome }} · {{ formatarDataHora(cassete.falta.avisadoEm) }}<template
+                v-if="cassete.falta.observacao"> · {{ cassete.falta.observacao }}</template>
+            </p>
 
-          <ul v-if="laminasDe(cassete.codigo).length" class="mt-3 flex flex-wrap gap-2">
-            <li v-for="lamina in laminasDe(cassete.codigo)" :key="lamina.codigo"
-                class="inline-flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm">
-              <RectangleStackIcon class="h-4 w-4 text-gray-500" aria-hidden="true" />
-              <span class="font-bold tabular-nums">{{ lamina.rotulo }}</span>
-              <span>{{ nomeColoracao(lamina.coloracao) }}</span>
-              <button
-                v-if="lamina.codigo"
-                type="button"
-                class="focus-ring rounded-full text-gray-500 hover:text-paper-primary-strong"
-                :aria-label="`Imprimir etiqueta da lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
-                title="Imprimir etiqueta da lâmina"
-                @click="abrirEtiquetasLaminas([lamina.codigo])"
-              >
-                <PrinterIcon class="h-4 w-4" aria-hidden="true" />
+            <div v-if="bancada.editavel" class="mt-2 flex flex-wrap items-center gap-2">
+              <template v-if="!cassete.conferencia">
+                <Button size="sm" variant="outline" :disabled="ocupado !== null" :loading="ocupado === `conferir:${cassete.codigo}`"
+                        :aria-label="`Conferir o cassete ${cassete.rotulo}`" @click="conferirUm(cassete.codigo)">
+                  Conferir
+                </Button>
+                <Button v-if="!cassete.falta" size="sm" variant="secondary" :disabled="ocupado !== null"
+                        :aria-label="`Avisar a Macroscopia que o cassete ${cassete.rotulo} não chegou`" @click="abrirFalta(cassete)">
+                  Avisar falta à Macroscopia
+                </Button>
+              </template>
+              <button v-else-if="!cassete.conferencia.implicita && !laminasDe(cassete.codigo).length" type="button"
+                      class="focus-ring rounded text-sm text-paper-primary-strong hover:underline disabled:opacity-50"
+                      :disabled="ocupado !== null" @click="desfazer(cassete.codigo)">
+                Desfazer conferência
               </button>
-              <button v-if="bancada.editavel" type="button" class="focus-ring rounded-full text-gray-500 hover:text-paper-danger-strong"
-                      :aria-label="`Remover a lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
-                      :disabled="ocupado !== null" @click="remover(lamina.codigo)">
-                <XMarkIcon class="h-4 w-4" aria-hidden="true" />
-              </button>
-            </li>
-          </ul>
-          <p v-else class="mt-2 text-sm" :class="tentouConcluir ? 'font-bold text-paper-danger-strong' : 'text-gray-500'">
-            Nenhuma lâmina gerada para este cassete.
-          </p>
+            </div>
 
-          <div v-if="bancada.editavel" class="mt-3 w-64">
-            <SelectBusca :id="`proc-lamina-${idDe(cassete.codigo)}`" :model-value="null" :opcoes="opcoesColoracao"
-                         :rotulo="`Acrescentar lâmina ao cassete ${cassete.rotulo}`" placeholder="Acrescentar lâmina"
-                         :disabled="ocupado !== null" @update:model-value="(valor) => acrescentar(cassete.codigo, String(valor))" />
-          </div>
-        </section>
+            <ul v-if="laminasDe(cassete.codigo).length" class="mt-3 flex flex-wrap gap-2">
+              <li v-for="lamina in laminasDe(cassete.codigo)" :key="lamina.codigo"
+                  class="inline-flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm">
+                <RectangleStackIcon class="h-4 w-4 text-gray-500" aria-hidden="true" />
+                <span class="font-bold tabular-nums">{{ lamina.rotulo }}</span>
+                <span>{{ nomeColoracao(lamina.coloracao) }}</span>
+                <button
+                  v-if="lamina.codigo"
+                  type="button"
+                  class="focus-ring rounded-full text-gray-500 hover:text-paper-primary-strong"
+                  :aria-label="`Imprimir etiqueta da lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
+                  title="Imprimir etiqueta da lâmina"
+                  @click="abrirEtiquetasLaminas([lamina.codigo])"
+                >
+                  <PrinterIcon class="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button v-if="bancada.editavel" type="button" class="focus-ring rounded-full text-gray-500 hover:text-paper-danger-strong"
+                        :aria-label="`Remover a lâmina ${lamina.rotulo} (${nomeColoracao(lamina.coloracao)})`"
+                        :disabled="ocupado !== null" @click="remover(lamina.codigo)">
+                  <XMarkIcon class="h-4 w-4" aria-hidden="true" />
+                </button>
+              </li>
+            </ul>
+            <p v-else class="mt-2 text-sm" :class="tentouConcluir ? 'font-bold text-paper-danger-strong' : 'text-gray-500'">
+              {{ cassete.conferencia || !bancada.ocorrencia ? 'Nenhuma lâmina gerada para este cassete.' : 'Confira o cassete para gerar as lâminas.' }}
+            </p>
+
+            <div v-if="bancada.editavel && cassete.conferencia" class="mt-3 w-full max-w-64">
+              <SelectBusca :id="`proc-lamina-${idDe(cassete.codigo)}`" :model-value="null" :opcoes="opcoesColoracao"
+                           :rotulo="`Acrescentar lâmina ao cassete ${cassete.rotulo}`" placeholder="Acrescentar lâmina"
+                           :disabled="ocupado !== null" @update:model-value="(valor) => acrescentar(cassete.codigo, String(valor))" />
+            </div>
+          </section>
+        </div>
       </Card>
 
       <Alert v-if="erroAcao" variant="danger">{{ erroAcao }}</Alert>
@@ -200,6 +254,25 @@
         O caso não está disponível para registro no Processamento (situação: {{ STATUS_CASO[bancada.caso.status]?.rotulo ?? bancada.caso.status }}).
       </Alert>
 
+      <Modal :show="!!casseteFalta" size="md" :close-on-backdrop="false" @close="casseteFalta = null">
+        <template #header>Cassete {{ casseteFalta?.rotulo }} não recebido</template>
+        <form id="form-falta-cassete" novalidate class="space-y-3" @submit.prevent="confirmarFalta">
+          <p class="text-sm text-gray-600">
+            A Macroscopia é avisada pelo histórico do caso <strong class="whitespace-nowrap">{{ bancada.caso.numeroInterno }}</strong>.
+            O caso continua no Processamento: os demais cassetes seguem normalmente e este fica pendente até chegar e ser conferido.
+          </p>
+          <div class="form-group mb-0">
+            <label for="falta-observacao" class="form-label">Observação</label>
+            <textarea id="falta-observacao" v-model="observacaoFalta" rows="2" maxlength="500" class="form-control"
+                      placeholder="Ex.: não veio no rack do histotécnico"></textarea>
+          </div>
+        </form>
+        <template #footer>
+          <Button variant="secondary" :disabled="ocupado === 'falta'" @click="casseteFalta = null">Voltar</Button>
+          <Button type="submit" form="form-falta-cassete" variant="warning" :loading="ocupado === 'falta'">Avisar a Macroscopia</Button>
+        </template>
+      </Modal>
+
       <PrintPreview
         :show="etiquetasAbertas"
         tipo="ETIQUETAS_MATERIAIS"
@@ -214,11 +287,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
-import { ArrowLeftIcon, PrinterIcon, RectangleStackIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import {
+  ArrowLeftIcon, CheckCircleIcon, ExclamationTriangleIcon, PrinterIcon, RectangleStackIcon, XMarkIcon,
+} from '@heroicons/vue/24/outline';
 import Alert from '../../components/Alert.vue';
+import Badge from '../../components/Badge.vue';
 import Button from '../../components/Button.vue';
 import Card from '../../components/Card.vue';
 import LoadingIndicator from '../../components/LoadingIndicator.vue';
+import Modal from '../../components/Modal.vue';
 import SelectBusca from '../../components/SelectBusca.vue';
 import CabecalhoBancada from '../../components/ap/bancada/CabecalhoBancada.vue';
 import PrintPreview from '../../components/ap/PrintPreview.vue';
@@ -229,7 +306,9 @@ import { rotuloAmostra, textoFragmentos } from '../../helpers/laudoMacroscopia';
 import { catalogoService, mensagemDeErro } from '../../services/ap';
 import { useAuthStore } from '../../stores/auth';
 import { useProcessamentoStore } from '../../stores/processamento';
-import type { ColoracaoEspecial, DadosEtiquetasMateriais, ResultadoNaoConformidadeProcessamento, RotaProcessamento } from '../../types/ap';
+import type {
+  CasseteProcessamento, ColoracaoEspecial, DadosEtiquetasMateriais, ResultadoNaoConformidadeProcessamento, RotaProcessamento,
+} from '../../types/ap';
 
 const props = defineProps<{ numero: string }>();
 
@@ -250,6 +329,11 @@ const ocupado = ref<string | null>(null);
 const tentouConcluir = ref(false);
 const coloracoesAtivasApi = ref<ColoracaoEspecial[] | null>(null);
 const rotaSelecionada = ref<RotaProcessamento | null>(null);
+/** PT-0013: leitura do código do cassete e cassete cujo aviso de falta está aberto. */
+const leitura = ref('');
+const campoLeitura = ref<HTMLInputElement | null>(null);
+const casseteFalta = ref<CasseteProcessamento | null>(null);
+const observacaoFalta = ref('');
 const observacaoTecnica = ref('');
 
 const bancada = computed(() => store.bancada);
@@ -282,6 +366,28 @@ const totais = computed(() => {
   const laminas = bancada.value?.laminas.length ?? 0;
   const cassetes = bancada.value?.cassetes.length ?? 0;
   return `${laminas} lâmina(s) · ${cassetes} cassete(s)`;
+});
+
+const conferidos = computed(() => (bancada.value?.cassetes ?? []).filter((item) => item.conferencia));
+const pendentes = computed(() => (bancada.value?.cassetes ?? []).filter((item) => !item.conferencia));
+const resumoConferencia = computed(() => {
+  const total = bancada.value?.cassetes.length ?? 0;
+  const faltantes = pendentes.value.filter((item) => item.falta).length;
+  const base = `${conferidos.value.length} de ${total} cassete(s) conferido(s)`;
+  return faltantes ? `${base} · ${faltantes} com falta avisada à Macroscopia` : base;
+});
+/** Cassetes agrupados pela amostra, na ordem das amostras do caso. */
+const gruposAmostra = computed(() => {
+  const cassetes = bancada.value?.cassetes ?? [];
+  const ordem = (bancada.value?.amostras ?? []).map((item) => item.codigoAmostra);
+  const codigos = [...new Set([...ordem, ...cassetes.map((item) => item.codigoAmostra)])];
+  return codigos
+    .map((codigoAmostra) => ({
+      codigoAmostra,
+      rotulo: amostraDe(codigoAmostra) || 'Amostra',
+      cassetes: cassetes.filter((item) => item.codigoAmostra === codigoAmostra),
+    }))
+    .filter((grupo) => grupo.cassetes.length);
 });
 
 const nomeColoracao = (codigo: string): string => nomes.value[codigo] ?? codigo;
@@ -350,7 +456,7 @@ async function executar(chave: string, acao: () => Promise<unknown>): Promise<bo
     await acao();
     return true;
   } catch (erro) {
-    toast.error(mensagemDeErro(erro, 'Não foi possível alterar as lâminas.'));
+    toast.error(mensagemDeErro(erro, 'Não foi possível concluir a operação.'));
     return false;
   } finally {
     ocupado.value = null;
@@ -371,8 +477,59 @@ async function assumir(): Promise<void> {
 
 function gerarSugeridas(): void {
   void executar('sugeridas', async () => {
-    const { criadas } = await store.gerarLaminasSugeridas(props.numero);
-    if (!criadas) toast.info('Todos os cassetes já têm lâmina.');
+    const { criadas, pendentesConferencia } = await store.gerarLaminasSugeridas(props.numero);
+    if (pendentesConferencia) {
+      toast.info(`${pendentesConferencia} cassete(s) ainda sem conferência ficaram sem lâmina.`);
+    } else if (!criadas) {
+      toast.info('Todos os cassetes conferidos já têm lâmina.');
+    }
+  });
+}
+
+function rotulosConferidos(rotulos: string[]): string {
+  return rotulos.length === 1 ? `Cassete ${rotulos[0]} conferido.` : `Cassetes ${rotulos.join(', ')} conferidos.`;
+}
+
+function conferirLeitura(): void {
+  const codigo = leitura.value.trim();
+  if (!codigo) return;
+  void executar('leitura', async () => {
+    const { conferidosAgora } = await store.conferirCassetes({ numeroInterno: props.numero, leitura: codigo });
+    if (conferidosAgora.length) toast.success(rotulosConferidos(conferidosAgora));
+    else toast.info('Esse cassete já estava conferido.');
+    leitura.value = '';
+  }).then(() => campoLeitura.value?.focus());
+}
+
+function conferirTodos(): void {
+  void executar('todos', async () => {
+    const { conferidosAgora } = await store.conferirCassetes({ numeroInterno: props.numero });
+    if (conferidosAgora.length) toast.success(rotulosConferidos(conferidosAgora));
+  });
+}
+
+function conferirUm(codigo: string): void {
+  void executar(`conferir:${codigo}`, () => store.conferirCassetes({ numeroInterno: props.numero, codigos: [codigo] }));
+}
+
+function desfazer(codigo: string): void {
+  void executar(`desfazer:${codigo}`, () => store.desfazerConferencia(props.numero, codigo));
+}
+
+function abrirFalta(cassete: CasseteProcessamento): void {
+  observacaoFalta.value = '';
+  casseteFalta.value = cassete;
+}
+
+function confirmarFalta(): void {
+  const cassete = casseteFalta.value;
+  if (!cassete) return;
+  void executar('falta', async () => {
+    await store.avisarFaltaCassete({
+      numeroInterno: props.numero, codigoCassete: cassete.codigo, observacao: observacaoFalta.value.trim() || null,
+    });
+    casseteFalta.value = null;
+    toast.success(`Falta do cassete ${cassete.rotulo} avisada à Macroscopia.`);
   });
 }
 
@@ -384,12 +541,16 @@ function remover(codigo: string): void {
   void executar(codigo, () => store.removerLamina(props.numero, codigo));
 }
 
-/** O servidor é a referência; a checagem local só destaca os cassetes sem lâmina. */
+/** O servidor é a referência; a checagem local só destaca os cassetes sem conferência ou sem lâmina. */
 async function concluir(): Promise<void> {
   tentouConcluir.value = true;
   const semLamina = (bancada.value?.cassetes ?? []).filter((cassete) => !laminasDe(cassete.codigo).length);
   if (semLamina.length) {
-    erroAcao.value = semLamina.map((cassete) => `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`).join(' ');
+    erroAcao.value = semLamina
+      .map((cassete) => cassete.conferencia
+        ? `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`
+        : `Confira o cassete ${cassete.rotulo} (ou aguarde a chegada, se a falta foi avisada).`)
+      .join(' ');
     return;
   }
   if (!rotaSelecionada.value) {

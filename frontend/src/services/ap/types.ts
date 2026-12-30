@@ -13,7 +13,10 @@ import type {
   AuditLog,
   BancadaIhq,
   BancadaMacroscopia,
+  AvisarFaltaCasseteInput,
   BancadaProcessamento,
+  ConferirCassetesInput,
+  ResultadoConferenciaCassetes,
   CasoAp,
   CasoElegivelIhq,
   ClivagemMacroscopia,
@@ -181,6 +184,12 @@ export interface ProcessamentoService {
   removerLamina(numeroInterno: string, codigo: string, usuario: Responsavel): Promise<LaminasProcessamento>;
   /** Exige lâmina em todo cassete e rota efetiva, encaminhando à Microscopia; lança 422 com as pendências. */
   concluir(input: ConcluirProcessamentoInput | string, usuario: Responsavel): Promise<BancadaProcessamento>;
+  /** PT-0013: confere cassetes pela leitura do código, por lista ou todos. */
+  conferirCassetes(input: ConferirCassetesInput, usuario: Responsavel): Promise<ResultadoConferenciaCassetes>;
+  /** Desfaz a conferência de um cassete ainda sem lâmina. */
+  desfazerConferencia(numeroInterno: string, codigoCassete: string, usuario: Responsavel): Promise<BancadaProcessamento>;
+  /** Cassete que não chegou: avisa a Macroscopia sem rejeitar nem reabrir o caso. */
+  avisarFaltaCassete(input: AvisarFaltaCasseteInput, usuario: Responsavel): Promise<BancadaProcessamento>;
   /** Registra não conformidade no Processamento: retorno por erro à Macroscopia ou rejeição do exame. */
   registrarNaoConformidade(
     input: NaoConformidadeProcessamentoInput,

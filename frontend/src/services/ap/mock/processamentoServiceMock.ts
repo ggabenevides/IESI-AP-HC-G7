@@ -7,6 +7,9 @@ import type {
   BancadaProcessamento,
   CasoAp,
   CasseteMacroscopia,
+  CasseteProcessamento,
+  ConferenciaCassete,
+  FaltaCassete,
   DadosBancadaProcessamento,
   ItemMaterial,
   LaminaProcessamento,
@@ -40,6 +43,34 @@ type LaminaMock = LaminaProcessamento & { removidoEm?: string };
 const laminasPorCaso = new Map<string, LaminaMock[]>();
 /** Rota e observações técnicas salvas na bancada por caso. */
 const dadosBancadaPorCaso = new Map<string, DadosBancadaProcessamento & { ocorrenciaId?: number }>();
+
+/** PT-0013: conferência e aviso de falta por cassete, presos à ocorrência (`sequencia`) do Processamento. */
+const conferenciaPorCassete = new Map<string, { ocorrenciaId: number; conferidoPor: Responsavel; conferidoEm: string }>();
+const faltaPorCassete = new Map<string, FaltaCassete & { ocorrenciaId: number }>();
+
+/** Mesma regra do backend: lâmina ativa da passagem (ou legada, sem passagem) conta como conferência implícita. */
+function situacaoCassetes(numeroInterno: string, cassetes: CasseteMacroscopia[], ocorrenciaId: number | undefined): CasseteProcessamento[] {
+  const comLamina = new Set(
+    (laminasPorCaso.get(numeroInterno) ?? [])
+      .filter((item) => !item.removidoEm && ocorrenciaId !== undefined
+        && (item.ocorrenciaProcessamentoId === ocorrenciaId || item.ocorrenciaProcessamentoId == null))
+      .map((item) => item.codigoCassete),
+  );
+  return cassetes.map((cassete) => {
+    const registro = conferenciaPorCassete.get(cassete.codigo);
+    const falta = faltaPorCassete.get(cassete.codigo);
+    let conferencia: ConferenciaCassete | null = null;
+    if (registro && ocorrenciaId !== undefined && registro.ocorrenciaId === ocorrenciaId) {
+      conferencia = { conferidoPor: registro.conferidoPor, conferidoEm: registro.conferidoEm, implicita: false };
+    } else if (comLamina.has(cassete.codigo)) {
+      conferencia = { conferidoPor: null, conferidoEm: null, implicita: true };
+    }
+    const faltaAtual = falta && ocorrenciaId !== undefined && falta.ocorrenciaId === ocorrenciaId
+      ? { avisadoPor: falta.avisadoPor, avisadoEm: falta.avisadoEm, observacao: falta.observacao }
+      : null;
+    return { ...cassete, conferencia, falta: faltaAtual };
+  });
+}
 
 function laminasAtivas(numeroInterno: string, cassetes: CasseteMacroscopia[]): LaminaProcessamento[] {
   const posicao = new Map(cassetes.map((item, indice) => [item.codigo, indice]));
@@ -92,7 +123,7 @@ function bancada(caso: CasoAp): BancadaProcessamento {
           responsavel: macro.responsavel, registradoEm: macro.registradoEm }
       : null,
     processamento,
-    cassetes,
+    cassetes: situacaoCassetes(caso.numeroInterno, cassetes, ocorrenciaRef),
     laminas: laminasAtivas(caso.numeroInterno, cassetes),
     catalogoColoracoes: [{ codigo: 'HE', nome: 'H&E' }, ...coloracoesAtivasMock()],
     nomesColoracoes: nomesColoracoesLaminaMock(),
@@ -150,6 +181,30 @@ function resposta(caso: CasoAp, criadas?: number) {
   return criadas === undefined ? { laminas } : { laminas, criadas };
 }
 
+/** Marca os alvos pendentes como conferidos e devolve os rótulos que mudaram. */
+function conferir(caso: CasoAp, ocorrenciaId: number, alvos: CasseteMacroscopia[], usuario: Responsavel): string[] {
+  const pendentes = situacaoCassetes(caso.numeroInterno, alvos, ocorrenciaId).filter((item) => !item.conferencia);
+  if (!pendentes.length) return [];
+  const agora = agoraIso();
+  for (const cassete of pendentes) conferenciaPorCassete.set(cassete.codigo, { ocorrenciaId, conferidoPor: usuario, conferidoEm: agora });
+  const avisados = pendentes.filter((item) => item.falta);
+  if (avisados.length) {
+    const plural = avisados.length > 1 ? 's' : '';
+    registrarHistorico(caso, usuario, 'Processamento', 'CASSETE_RECEBIDO_APOS_FALTA', 'Cassete recebido após aviso de falta',
+      `Cassete${plural} ${avisados.map((item) => item.rotulo).join(', ')} conferido${plural} no Processamento.`);
+  }
+  registrarAuditoria(usuario, 'PROCESSAMENTO_CASSETES_CONFERIDOS', `caso_ap:${caso.numeroInterno}`, null,
+    { ocorrenciaId, cassetes: pendentes.map((item) => item.codigo) });
+  return pendentes.map((item) => item.rotulo);
+}
+
+function cassetePorCodigo(caso: CasoAp, ocorrenciaId: number, codigo: string): CasseteProcessamento {
+  const lido = codigo.trim().toUpperCase();
+  const cassete = cassetesAtivos(caso.numeroInterno).find((item) => item.codigo === lido);
+  if (!cassete) throw new ServiceError(404, `Cassete ${lido} não encontrado no caso ${caso.numeroInterno}.`);
+  return situacaoCassetes(caso.numeroInterno, [cassete], ocorrenciaId)[0];
+}
+
 export const processamentoServiceMock: ProcessamentoService = {
   async listarFila(situacao: SituacaoFilaMacroscopia = 'TODAS') {
     await latencia();
@@ -174,8 +229,12 @@ export const processamentoServiceMock: ProcessamentoService = {
       throw new ServiceError(409, `O caso ${numero} não está no Processamento (etapa atual: ${etapaAtual}).`);
     }
     if (!TIPOS_EXAME.has(caso.tipoExame)) throw new ServiceError(409, `Exames ${caso.tipoExame} ainda não são atendidos no Processamento neste sistema.`);
+    const lido = codigo.trim().toUpperCase();
+    const cassete = cassetesAtivos(numero).find((item) => item.codigo === lido);
     if (ocorrencia.status === 'EM_ANDAMENTO') {
-      return { registrada: false, ocorrencia: { ...ocorrencia }, assumidoPor: ocorrencia.responsavelInicio ?? null, caso: montarCaso(caso) };
+      const conferidos = cassete ? conferir(caso, ocorrencia.sequencia, [cassete], usuario) : [];
+      return { registrada: false, ocorrencia: { ...ocorrencia }, assumidoPor: ocorrencia.responsavelInicio ?? null, caso: montarCaso(caso),
+        ...(cassete ? { cassetesConferidos: conferidos } : {}) };
     }
     const anterior = { ...ocorrencia };
     Object.assign(ocorrencia, { status: 'EM_ANDAMENTO', iniciadaEm: agoraIso(), responsavelInicio: usuario });
@@ -184,7 +243,9 @@ export const processamentoServiceMock: ProcessamentoService = {
     registrarHistorico(caso, usuario, 'Processamento', 'ETAPA_RECEBIDA', 'Recebido no Processamento', `Material assumido na bancada por ${usuario.nome}.`);
     registrarAuditoria(usuario, 'PROCESSAMENTO_CHEGADA', `caso_ap:${numero}`,
       { status: statusAnterior, ocorrencia: anterior }, { status: caso.status, ocorrencia: { ...ocorrencia } });
-    return { registrada: true, ocorrencia: { ...ocorrencia }, assumidoPor: usuario, caso: montarCaso(caso) };
+    const conferidos = cassete ? conferir(caso, ocorrencia.sequencia, [cassete], usuario) : [];
+    return { registrada: true, ocorrencia: { ...ocorrencia }, assumidoPor: usuario, caso: montarCaso(caso),
+      ...(cassete ? { cassetesConferidos: conferidos } : {}) };
   },
 
   async obterBancada(numeroInterno) {
@@ -221,13 +282,15 @@ export const processamentoServiceMock: ProcessamentoService = {
     await latencia();
     const caso = casoExistente(numeroInterno);
     const ocorrencia = ocorrenciaEditavel(caso);
-    const cassetes = cassetesAtivos(caso.numeroInterno);
+    const cassetes = situacaoCassetes(caso.numeroInterno, cassetesAtivos(caso.numeroInterno), ocorrencia.sequencia);
     const comLamina = new Set(laminasAtivas(caso.numeroInterno, cassetes).map((item) => item.codigoCassete));
-    const criadas = cassetes
-      .filter((cassete) => !comLamina.has(cassete.codigo))
+    const semLamina = cassetes.filter((cassete) => !comLamina.has(cassete.codigo));
+    const conferidos = semLamina.filter((cassete) => cassete.conferencia);
+    if (semLamina.length && !conferidos.length) throw new ServiceError(422, 'Confira os cassetes antes de gerar as lâminas.');
+    const criadas = conferidos
       .flatMap((cassete) => ['HE', ...cassete.coloracoesEspeciais].map((coloracao) => novaLamina(caso, cassete, coloracao, ocorrencia.sequencia, usuario)));
     if (criadas.length) registrarAuditoria(usuario, 'PROCESSAMENTO_LAMINAS_SUGERIDAS', `caso_ap:${caso.numeroInterno}`, null, { laminas: criadas.length });
-    return resposta(caso, criadas.length);
+    return { ...resposta(caso, criadas.length), pendentesConferencia: semLamina.length - conferidos.length };
   },
 
   async criarLamina(input, usuario) {
@@ -237,6 +300,9 @@ export const processamentoServiceMock: ProcessamentoService = {
     const codigoCassete = input.codigoCassete.trim().toUpperCase();
     const cassete = cassetesAtivos(caso.numeroInterno).find((item) => item.codigo === codigoCassete);
     if (!cassete) throw new ServiceError(422, `O cassete ${codigoCassete} não pertence a este caso.`);
+    if (!situacaoCassetes(caso.numeroInterno, [cassete], ocorrencia.sequencia)[0].conferencia) {
+      throw new ServiceError(422, `Confira o cassete ${cassete.rotulo} antes de gerar lâminas.`);
+    }
     const coloracao = input.coloracao.trim().toUpperCase();
     const ativas = new Set(['HE', ...coloracoesAtivasMock().map((item) => item.codigo)]);
     if (!ativas.has(coloracao)) throw new ServiceError(422, `A coloração ${input.coloracao} não está ativa no catálogo.`);
@@ -267,9 +333,11 @@ export const processamentoServiceMock: ProcessamentoService = {
     const cassetes = cassetesAtivos(caso.numeroInterno);
     const laminas = laminasAtivas(caso.numeroInterno, cassetes);
     if (!cassetes.length) throw new ServiceError(422, 'O caso não tem cassetes registrados na Macroscopia; não há lâminas a gerar.');
-    const pendencias = cassetes
+    const pendencias = situacaoCassetes(caso.numeroInterno, cassetes, ocorrencia.sequencia)
       .filter((cassete) => !laminas.some((item) => item.codigoCassete === cassete.codigo))
-      .map((cassete) => `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`);
+      .map((cassete) => cassete.conferencia
+        ? `Gere ao menos uma lâmina do cassete ${cassete.rotulo}.`
+        : `Confira o cassete ${cassete.rotulo} (ou aguarde a chegada, se a falta foi avisada).`);
     if (pendencias.length) throw new ServiceError(422, pendencias.join(' '));
     const rotaMacro = ultimoRegistroConcluido(caso.numeroInterno)?.rotaProcessamento ?? null;
     const salvo = dadosBancadaPorCaso.get(caso.numeroInterno);
@@ -314,6 +382,61 @@ export const processamentoServiceMock: ProcessamentoService = {
       { rotaProcessamento: rotaMacro },
       { status: caso.status, etapaAtual: caso.etapaAtual, rotaProcessamento: rotaEfetiva, observacao: obsEfetiva },
     );
+    return bancada(caso);
+  },
+
+  async conferirCassetes(input, usuario) {
+    await latencia();
+    const caso = casoExistente(input.numeroInterno);
+    const ocorrencia = ocorrenciaEditavel(caso);
+    const cassetes = cassetesAtivos(caso.numeroInterno);
+    const porCodigo = new Map(cassetes.map((item) => [item.codigo, item]));
+    let alvos = cassetes;
+    if (input.leitura) {
+      const lido = input.leitura.trim().toUpperCase();
+      const cassete = porCodigo.get(lido);
+      if (!cassete) throw new ServiceError(422, `O código ${lido} não é de um cassete deste caso.`);
+      alvos = [cassete];
+    } else if (input.codigos?.length) {
+      const pedidos = [...new Set(input.codigos.map((item) => item.trim().toUpperCase()))];
+      const estranhos = pedidos.filter((item) => !porCodigo.has(item));
+      if (estranhos.length) throw new ServiceError(422, `Cassete(s) que não pertencem a este caso: ${estranhos.join(', ')}.`);
+      alvos = pedidos.map((item) => porCodigo.get(item)!);
+    }
+    if (!alvos.length) throw new ServiceError(422, 'O caso não tem cassetes registrados na Macroscopia.');
+    const conferidosAgora = conferir(caso, ocorrencia.sequencia, alvos, usuario);
+    return { ...bancada(caso), conferidosAgora };
+  },
+
+  async desfazerConferencia(numeroInterno, codigoCassete, usuario) {
+    await latencia();
+    const caso = casoExistente(numeroInterno);
+    const ocorrencia = ocorrenciaEditavel(caso);
+    const cassete = cassetePorCodigo(caso, ocorrencia.sequencia, codigoCassete);
+    if (!cassete.conferencia) throw new ServiceError(409, `O cassete ${cassete.rotulo} não está conferido.`);
+    const temLamina = laminasAtivas(caso.numeroInterno, [cassete]).some((item) => item.codigoCassete === cassete.codigo);
+    if (cassete.conferencia.implicita || temLamina) {
+      throw new ServiceError(409, `O cassete ${cassete.rotulo} já tem lâmina; remova as lâminas antes de desfazer a conferência.`);
+    }
+    conferenciaPorCassete.delete(cassete.codigo);
+    registrarAuditoria(usuario, 'PROCESSAMENTO_CONFERENCIA_DESFEITA', `item_material:${cassete.codigo}`,
+      { conferencia: cassete.conferencia }, { conferencia: null });
+    return bancada(caso);
+  },
+
+  async avisarFaltaCassete(input, usuario) {
+    await latencia();
+    const caso = casoExistente(input.numeroInterno);
+    const ocorrencia = ocorrenciaEditavel(caso);
+    const cassete = cassetePorCodigo(caso, ocorrencia.sequencia, input.codigoCassete);
+    if (cassete.conferencia) throw new ServiceError(409, `O cassete ${cassete.rotulo} já foi conferido.`);
+    if (cassete.falta) throw new ServiceError(409, `A falta do cassete ${cassete.rotulo} já foi avisada.`);
+    const observacao = input.observacao?.trim() || null;
+    const falta = { ocorrenciaId: ocorrencia.sequencia, avisadoPor: usuario, avisadoEm: agoraIso(), observacao };
+    faltaPorCassete.set(cassete.codigo, falta);
+    registrarHistorico(caso, usuario, 'Processamento', 'CASSETE_FALTANTE', 'Cassete não recebido no Processamento',
+      `O cassete ${cassete.rotulo} não chegou à bancada do Processamento; Macroscopia avisada.${observacao ? ` Observação: ${observacao}` : ''}`);
+    registrarAuditoria(usuario, 'PROCESSAMENTO_CASSETE_FALTANTE', `item_material:${cassete.codigo}`, null, { falta });
     return bancada(caso);
   },
 

@@ -170,6 +170,10 @@ export const processamentoServiceHttp: ProcessamentoService = {
     ),
   registrarNaoConformidade: (input) =>
     requisicao(() => api.post('/api/ap/processamento/nao-conformidades', input)),
+  conferirCassetes: (input) => requisicao(() => api.post('/api/ap/processamento/conferencias', input)),
+  desfazerConferencia: (numeroInterno, codigo) =>
+    requisicao(() => api.delete('/api/ap/processamento/conferencias', { params: { numero: numeroInterno, codigo } })),
+  avisarFaltaCassete: (input) => requisicao(() => api.post('/api/ap/processamento/conferencias/falta', input)),
 };
 
 /** Cadastro de máscaras (`mascaras:gerenciar`) e máscaras ativas da bancada (`macroscopia:registrar`). */
