@@ -168,7 +168,7 @@ def test_cada_pessoa_conclui_as_suas_e_a_ultima_encaminha_o_caso(client):
     ))
     assert depois.status_code == 409 and "já foi concluída" in depois.json()["detail"]
     sem_mudanca = client.put(REGISTRO, headers=token(client, "macroscopia"), json=formulario(numero, 0))
-    assert sem_mudanca.status_code == 409 and "Não há amostras suas" in sem_mudanca.json()["detail"]
+    assert sem_mudanca.status_code == 409 and "não tem amostras sob a responsabilidade do usuário atual" in sem_mudanca.json()["detail"]
     sem_amostras = client.post(CONCLUSAO, headers=token(client, "macroscopia"), json=formulario(numero, 0))
     assert sem_amostras.status_code == 409
 

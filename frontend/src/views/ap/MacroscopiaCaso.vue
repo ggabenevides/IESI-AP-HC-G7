@@ -26,7 +26,7 @@
 
       <!-- Caso ainda não assumido -->
       <Alert v-if="bancada.ocorrencia?.status === 'PENDENTE'" variant="info" title="Caso aguardando chegada na bancada">
-        <p>Receba as amostras que ficam com você para registrar a macroscopia.</p>
+        <p>O registro da macroscopia requer o recebimento prévio das amostras na bancada.</p>
         <Button size="sm" class="mt-2" @click="recebendo = true">Receber amostras</Button>
       </Alert>
       <!-- M18: caso dividido entre pessoas -->
@@ -34,7 +34,7 @@
         <p>
           {{ bancada.recebimento!.recebidas }} de {{ bancada.recebimento!.total }} amostras recebidas ·
           {{ bancada.recebimento!.concluidas }} concluída{{ bancada.recebimento!.concluidas === 1 ? '' : 's' }}.
-          Você registra e conclui só as suas; o caso segue ao Processamento quando a última for concluída.
+          Cada profissional registra e conclui somente as amostras sob sua responsabilidade. O caso é encaminhado ao Processamento após a conclusão da última amostra.
         </p>
         <Button v-if="semReceber" size="sm" variant="secondary" class="mt-2" @click="recebendo = true">Receber outras amostras</Button>
       </Alert>
@@ -222,7 +222,7 @@
         <Card v-if="temAmostraEditavel">
           <h3 class="text-lg font-bold text-gray-800">Texto do laudo por amostra</h3>
           <p class="text-sm text-gray-500">Gerado a partir de cada amostra; ajuste se necessário antes de concluir.</p>
-          <p v-if="porAmostra" class="text-sm text-gray-500">Aparecem só as suas amostras; as demais têm o texto de quem as recebeu.</p>
+          <p v-if="porAmostra" class="text-sm text-gray-500">São exibidas somente as amostras sob sua responsabilidade; o texto das demais cabe ao profissional que as recebeu.</p>
           <div v-for="(item, indice) in textosDoFormulario.filter((t) => podeEditar(t.codigoAmostra))" :key="item.codigoAmostra" class="mt-4">
             <div class="mb-1 flex flex-wrap items-end gap-2">
               <label :for="`macro-laudo-${indice}`" class="form-label mb-0">
@@ -251,7 +251,7 @@
             Rascunho v{{ bancada.registro.versao }} · {{ bancada.registro.responsavel.nome }} · {{ formatarDataHora(bancada.registro.atualizadoEm) }}
           </span>
           <p v-if="!temAmostraEditavel" class="self-center text-sm text-gray-500">
-            Não há amostras suas a registrar neste caso{{ semReceber ? ': receba as que ficam com você' : '' }}.
+            Nenhuma amostra deste caso está sob a responsabilidade do usuário atual{{ semReceber ? '; é necessário recebê-las antes do registro' : '' }}.
           </p>
           <Button v-if="temAmostraEditavel" variant="secondary" :loading="salvando" @click="salvar">Salvar rascunho</Button>
           <Button v-if="temAmostraEditavel && authStore.hasPermission('macroscopia:concluir')" :loading="concluindo" @click="concluir">
@@ -504,7 +504,7 @@ function podeEditar(codigo: string): boolean {
 function situacaoDaAmostra(codigo: string): string {
   const item = bancada.value?.recebimento?.amostras.find((a) => a.codigoAmostra === codigo);
   if (!item?.recebidaPor) return 'Ainda não recebida';
-  const quem = item.minha || podeEditar(codigo) ? 'Com você' : `Com ${item.recebidaPor.nome}`;
+  const quem = item.minha || podeEditar(codigo) ? 'Sob sua responsabilidade' : `Com ${item.recebidaPor.nome}`;
   return item.concluidaEm ? `${quem} · concluída` : quem;
 }
 const temAmostraEditavel = computed(() => (bancada.value?.amostras ?? []).some((item) => podeEditar(item.codigoAmostra)));
@@ -705,7 +705,7 @@ async function concluir(): Promise<void> {
         .map((item) => ({ codigoAmostra: item.codigoAmostra, texto: item.texto })),
     });
     if (store.bancada?.ocorrencia) {
-      toast.success('Suas amostras foram concluídas. O caso segue ao Processamento quando as demais forem concluídas.');
+      toast.success('Amostras concluídas. O caso será encaminhado ao Processamento após a conclusão das demais.');
     } else {
       toast.success(`Macroscopia de ${props.numero} concluída. Caso encaminhado ao Processamento técnico.`);
     }

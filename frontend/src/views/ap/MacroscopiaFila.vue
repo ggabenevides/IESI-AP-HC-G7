@@ -3,7 +3,7 @@
     v-model:situacao="store.situacao"
     prefixo="macro"
     no-setor="a Macroscopia"
-    descricao="Casos encaminhados pela Recepção para a bancada de Macroscopia. Ao ler o código, marque as amostras que ficam com você."
+    descricao="Casos encaminhados pela Recepção para a bancada de Macroscopia. Na leitura do código, indique as amostras sob sua responsabilidade."
     placeholder="Etiqueta AGHU, nº interno (ex.: HP-0001/26) ou código do item"
     rota-bancada="/macroscopia"
     :itens="store.fila"

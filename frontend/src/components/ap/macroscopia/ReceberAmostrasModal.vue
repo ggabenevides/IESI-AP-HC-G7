@@ -17,7 +17,7 @@
         abra a bancada para registrar.
       </Alert>
       <fieldset v-else>
-        <legend class="form-label">Marque as amostras que ficam com você</legend>
+        <legend class="form-label">Selecione as amostras sob sua responsabilidade</legend>
         <ul class="divide-y divide-gray-200 rounded-md border border-gray-200">
           <li v-for="amostra in consulta.amostras" :key="amostra.codigoAmostra"
               :class="amostra.recebidaPor ? 'bg-gray-100 text-gray-500' : 'bg-white'" class="flex items-start gap-3 p-3">

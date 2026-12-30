@@ -326,7 +326,7 @@ class MacroscopiaController(EtapaSetorController):
         mesclados, versao = await self._dados_mesclados(caso, ocorrencia, entrada, usuario, recebimentos)
         if recebimentos and not any(self._editavel_por(item, usuario) for item in recebimentos.values()):
             # M18: sem amostra a alterar, a gravação só trocaria a versão e o responsável do rascunho.
-            raise HTTPException(status_code=409, detail=f"Não há amostras suas a alterar no caso {caso['numeroInterno']}.")
+            raise HTTPException(status_code=409, detail=f"O caso {caso['numeroInterno']} não tem amostras sob a responsabilidade do usuário atual para alterar.")
         dados = {
             **mesclados,
             "situacao": "RASCUNHO",
@@ -359,7 +359,7 @@ class MacroscopiaController(EtapaSetorController):
         # M18: com recebimento por amostra, cada pessoa conclui as suas; a última fecha o caso.
         minhas = [codigo for codigo, item in recebimentos.items() if self._editavel_por(item, usuario)]
         if recebimentos and not minhas:
-            raise HTTPException(status_code=409, detail=f"Não há amostras suas a concluir no caso {numero}.")
+            raise HTTPException(status_code=409, detail=f"O caso {numero} não tem amostras sob a responsabilidade do usuário atual para concluir.")
         avaliadas = [item for item in dados["descricoesAmostras"] if not recebimentos or item["codigoAmostra"] in minhas]
         pendencias = _pendencias_conclusao({"descricoesAmostras": avaliadas})
         if pendencias:

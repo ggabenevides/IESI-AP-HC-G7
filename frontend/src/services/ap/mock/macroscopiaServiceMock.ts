@@ -520,7 +520,7 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     const recebimentosAtuais = recebimentosDa(casoAtual, ocorrenciaAtiva(casoAtual));
     const input = entradaMesclada(entradaOriginal, usuario);
     if (recebimentosAtuais.size && ![...recebimentosAtuais.values()].some((item) => editavelPor(item, usuario))) {
-      throw new ServiceError(409, `Não há amostras suas a alterar no caso ${casoAtual.numeroInterno}.`);
+      throw new ServiceError(409, `O caso ${casoAtual.numeroInterno} não tem amostras sob a responsabilidade do usuário atual para alterar.`);
     }
     const { caso, registro } = gravar(input, usuario);
     registrarAuditoria(usuario, 'MACROSCOPIA_RASCUNHO', `caso_ap:${caso.numeroInterno}`, null, { versao: registro.versao });
@@ -536,7 +536,7 @@ export const macroscopiaServiceMock: MacroscopiaService = {
     const ocorrenciaAtual = ocorrenciaAtiva(caso);
     const recebimentos = recebimentosDa(caso, ocorrenciaAtual);
     const minhas = [...recebimentos.values()].filter((item) => editavelPor(item, usuario)).map((item) => item.codigoAmostra);
-    if (recebimentos.size && !minhas.length) throw new ServiceError(409, `Não há amostras suas a concluir no caso ${caso.numeroInterno}.`);
+    if (recebimentos.size && !minhas.length) throw new ServiceError(409, `O caso ${caso.numeroInterno} não tem amostras sob a responsabilidade do usuário atual para concluir.`);
     const faltam = recebimentos.size
       ? amostras.filter((item) => !minhas.includes(item.codigoAmostra) && !recebimentos.get(item.codigoAmostra)?.concluidaEm)
       : [];
