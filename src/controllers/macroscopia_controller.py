@@ -3,6 +3,7 @@
 from typing import Any
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..helpers.clivagem_helper import (
@@ -14,11 +15,22 @@ from ..helpers.clivagem_helper import (
     base_do_rotulo,
     normalizar_rotulo,
     ordem_rotulo,
+    proxima_subdivisao,
     proximo_rotulo,
+    subdivisoes,
 )
+from ..helpers.aghu_barcode_helper import extrair_codigo_e_amostra
 from ..helpers.caso_etapa_helper import observacao_retorno
 from ..helpers.fluxo_helper import STATUS_CASO_POR_ETAPA, proxima_etapa
-from ..helpers.laudo_macroscopia_helper import rotulo_amostra, texto_consolidado
+from ..helpers.laudo_macroscopia_helper import (
+    CAMPOS_MATERIAL_AMOSTRA,
+    material_consolidado,
+    material_por_amostra,
+    retrato_textos,
+    rotulo_amostra,
+    texto_amostra,
+    texto_do_caso,
+)
 from ..helpers.mascara_helper import tem_lacuna_pendente
 from ..providers.interfaces.caso_etapa_provider_interface import CasoEtapaProviderInterface
 from ..providers.interfaces.catalogo_provider_interface import CatalogoProviderInterface
@@ -32,6 +44,7 @@ from .reception_controller import (
     _auditar,
     _evento_historico,
     agora_iso,
+    normalizar_codigo,
     responsavel_autenticado,
 )
 
@@ -102,13 +115,39 @@ def _pendencias_conclusao(dados: dict[str, Any]) -> list[str]:
         for item in dados["descricoesAmostras"]
         if tem_lacuna_pendente(item["texto"])
     )
-    if not (dados.get("tipoMaterial") or "").strip():
-        pendencias.insert(0, "Informe o tipo de material.")
-    if dados.get("sobraEmFixador") is None:
-        pendencias.append("Informe se há sobra em fixador.")
-    if not dados.get("rotaProcessamento"):
-        pendencias.append("Informe a rota de processamento.")
+    # M15: tipo de material, sobra em fixador e rota são de cada amostra; medida e peso, opcionais.
+    sem_tipo = [
+        f"Informe o tipo de material da a{rotulo_amostra(item)[1:]}."
+        for item in dados["descricoesAmostras"]
+        if not (item.get("tipoMaterial") or "").strip()
+    ]
+    pendencias[:0] = sem_tipo
+    for item in dados["descricoesAmostras"]:
+        rotulo = f"a{rotulo_amostra(item)[1:]}"
+        if item.get("sobraEmFixador") is None:
+            pendencias.append(f"Informe se há sobra em fixador na {rotulo}.")
+        if not item.get("rotaProcessamento"):
+            pendencias.append(f"Informe a rota de processamento da {rotulo}.")
     return pendencias
+
+
+def _normal(valor: Any) -> Any:
+    """Texto vazio e ausente são iguais na comparação do formulário com o gravado."""
+    if isinstance(valor, str):
+        return valor.strip() or None
+    return valor
+
+
+# Campos de cada amostra que só a pessoa que a recebeu altera (M18).
+_CAMPOS_DA_AMOSTRA = ("texto", "justificativaSemCassete", "mascaraTextoId", *CAMPOS_MATERIAL_AMOSTRA)
+
+
+def _numeros(amostras: list[dict[str, Any]], codigos: list[str]) -> str:
+    """"1, 2 e 4", na ordem do AGHU."""
+    numeros = [item["numeroAmostra"] for item in amostras if item["codigoAmostra"] in codigos]
+    if len(numeros) <= 1:
+        return "".join(numeros)
+    return numeros[0] if len(numeros) == 1 else f"{', '.join(numeros[:-1])} e {numeros[-1]}"
 
 
 def _laudo_vigente(versoes: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -157,7 +196,7 @@ class MacroscopiaController(EtapaSetorController):
             raise RuntimeError("MacroscopiaController sem provider de registros.")
         return self.registros
 
-    async def obter_registro(self, numero: str) -> dict[str, Any]:
+    async def obter_registro(self, numero: str, usuario: dict[str, Any] | None = None) -> dict[str, Any]:
         """Dados da bancada: caso, amostras, ocorrência ativa e registro (rascunho ou último concluído)."""
         registros = self._exigir_registros()
         caso = await self._caso_existente(numero)
@@ -166,6 +205,7 @@ class MacroscopiaController(EtapaSetorController):
         if registro is None and ocorrencia is None:
             registro = await registros.buscar_ultimo_concluido(caso["numeroInterno"])
         amostras = amostras_do_caso(caso)
+        recebimentos = await self._recebimentos(ocorrencia)
         editavel = (
             ocorrencia is not None
             and ocorrencia["status"] == "EM_ANDAMENTO"
@@ -179,8 +219,15 @@ class MacroscopiaController(EtapaSetorController):
             )},
             "amostras": amostras,
             "ocorrencia": ocorrencia,
-            "registro": registro,
+            # Registros anteriores ao M15 exibem o material do caso em cada amostra.
+            "registro": material_por_amostra(registro),
             "editavel": editavel,
+            # M18: quem recebeu cada amostra e quais a pessoa pode alterar.
+            "recebimento": self._situacao_recebimento(amostras, ocorrencia, recebimentos, usuario),
+            "amostrasEditaveis": [
+                item["codigoAmostra"] for item in amostras
+                if editavel and (not recebimentos or self._editavel_por(recebimentos.get(item["codigoAmostra"]), usuario))
+            ],
             "cassetes": await self._cassetes(caso["numeroInterno"]),
             # Copiar e imprimir usam a versão vigente do laudo (add-macroscopy-report).
             "laudos": await registros.listar_laudos(caso["numeroInterno"]),
@@ -197,6 +244,15 @@ class MacroscopiaController(EtapaSetorController):
         textos: dict[str, str] = {}
         justificativas: dict[str, str | None] = {}
         mascaras: dict[str, int | None] = {}
+        materiais: dict[str, dict[str, Any]] = {}
+        # Padrão do registro, para amostras sem o próprio material (clientes anteriores ao M15).
+        padrao = {
+            "tipoMaterial": entrada.get("tipoMaterial"),
+            "medidas": entrada.get("medidas"),
+            "pesoGramas": entrada.get("pesoGramas"),
+            "sobraEmFixador": entrada.get("sobraEmFixador"),
+            "rotaProcessamento": entrada.get("rotaProcessamento"),
+        }
         for item in entrada.get("descricoesAmostras", []):
             codigo = str(item["codigoAmostra"]).strip().upper()
             if codigo not in recebidas:
@@ -204,22 +260,26 @@ class MacroscopiaController(EtapaSetorController):
             textos[codigo] = item.get("texto") or ""
             justificativas[codigo] = item.get("justificativaSemCassete")
             mascaras[codigo] = item.get("mascaraTextoId")
-        return {
-            "tipoMaterial": (entrada.get("tipoMaterial") or "").strip() or None,
-            "descricoesAmostras": [
-                {
-                    **amostra,
-                    "texto": textos.get(amostra["codigoAmostra"], ""),
-                    "justificativaSemCassete": justificativas.get(amostra["codigoAmostra"]),
-                    "mascaraTextoId": mascaras.get(amostra["codigoAmostra"]),
-                }
-                for amostra in amostras
-            ],
-            "sobraEmFixador": entrada.get("sobraEmFixador"),
-            "pesoGramas": entrada.get("pesoGramas"),
-            "medidas": (entrada.get("medidas") or "").strip() or None,
-            "rotaProcessamento": entrada.get("rotaProcessamento"),
-        }
+            materiais[codigo] = {campo: item.get(campo) for campo in CAMPOS_MATERIAL_AMOSTRA}
+        descricoes = []
+        for amostra in amostras:
+            codigo = amostra["codigoAmostra"]
+            proprio = materiais.get(codigo, {})
+            material = {
+                campo: proprio.get(campo) if proprio.get(campo) is not None else padrao[campo]
+                for campo in CAMPOS_MATERIAL_AMOSTRA
+            }
+            for campo in ("tipoMaterial", "medidas"):
+                material[campo] = (material[campo] or "").strip() or None
+            descricoes.append({
+                **amostra,
+                "texto": textos.get(codigo, ""),
+                "justificativaSemCassete": justificativas.get(codigo),
+                "mascaraTextoId": mascaras.get(codigo),
+                **material,
+            })
+        # As colunas do caso guardam o consolidado das amostras (leitores do Processamento, da ficha e do detalhe).
+        return {"descricoesAmostras": descricoes, **material_consolidado(descricoes)}
 
     async def _ocorrencia_editavel(self, caso: dict[str, Any]) -> dict[str, Any]:
         """Só se registra na ocorrência EM_ANDAMENTO, isto é, depois de assumir o caso na bancada."""
@@ -262,13 +322,18 @@ class MacroscopiaController(EtapaSetorController):
         caso = await self._caso_existente(entrada["numeroInterno"])
         ocorrencia = await self._ocorrencia_editavel(caso)
         agora = agora_iso()
+        recebimentos = await self._recebimentos(ocorrencia)
+        mesclados, versao = await self._dados_mesclados(caso, ocorrencia, entrada, usuario, recebimentos)
+        if recebimentos and not any(self._editavel_por(item, usuario) for item in recebimentos.values()):
+            # M18: sem amostra a alterar, a gravação só trocaria a versão e o responsável do rascunho.
+            raise HTTPException(status_code=409, detail=f"Não há amostras suas a alterar no caso {caso['numeroInterno']}.")
         dados = {
-            **self._dados_registro(entrada, amostras_do_caso(caso)),
+            **mesclados,
             "situacao": "RASCUNHO",
             "responsavel": responsavel_autenticado(usuario),
             "atualizadoEm": agora,
         }
-        anterior, gravado = await self._gravar(caso, ocorrencia, entrada["versao"], dados)
+        anterior, gravado = await self._gravar(caso, ocorrencia, versao, dados)
         await _auditar(self.session, usuario, ip, "MACROSCOPIA_RASCUNHO", f"caso_ap:{caso['numeroInterno']}", anterior, gravado)
         return gravado
 
@@ -277,7 +342,9 @@ class MacroscopiaController(EtapaSetorController):
         caso = await self._caso_existente(entrada["numeroInterno"])
         numero = caso["numeroInterno"]
         ocorrencia = await self._ocorrencia_editavel(caso)
-        dados = self._dados_registro(entrada, amostras_do_caso(caso))
+        amostras = amostras_do_caso(caso)
+        recebimentos = await self._recebimentos(ocorrencia)
+        dados, versao = await self._dados_mesclados(caso, ocorrencia, entrada, usuario, recebimentos)
         cassetes = [item for item in await self._cassetes(numero) if item["ocorrenciaMacroscopiaId"] == ocorrencia["id"]]
         for amostra in dados["descricoesAmostras"]:
             # Retrato dos cassetes no registro concluído (imutáveis depois da conclusão).
@@ -289,9 +356,33 @@ class MacroscopiaController(EtapaSetorController):
             ]
             if amostra["cassetes"]:
                 amostra["justificativaSemCassete"] = None
-        pendencias = _pendencias_conclusao(dados)
+        # M18: com recebimento por amostra, cada pessoa conclui as suas; a última fecha o caso.
+        minhas = [codigo for codigo, item in recebimentos.items() if self._editavel_por(item, usuario)]
+        if recebimentos and not minhas:
+            raise HTTPException(status_code=409, detail=f"Não há amostras suas a concluir no caso {numero}.")
+        avaliadas = [item for item in dados["descricoesAmostras"] if not recebimentos or item["codigoAmostra"] in minhas]
+        pendencias = _pendencias_conclusao({"descricoesAmostras": avaliadas})
         if pendencias:
             raise HTTPException(status_code=422, detail=" ".join(pendencias))
+        faltam = [
+            item["codigoAmostra"] for item in amostras
+            if recebimentos and item["codigoAmostra"] not in minhas
+            and not (recebimentos.get(item["codigoAmostra"]) or {}).get("concluidaEm")
+        ]
+        if faltam:
+            return await self._concluir_minhas_amostras(
+                caso, ocorrencia, versao, dados, avaliadas, entrada, faltam, recebimentos, usuario, ip
+            )
+        if recebimentos:
+            # Os textos das amostras já concluídas foram gravados na conclusão de cada pessoa.
+            proprios = [item for item in entrada.get("textosLaudo") or [] if normalizar_codigo(str(item["codigoAmostra"])) in minhas]
+            alheios = [
+                {"codigoAmostra": item["codigoAmostra"], "texto": item["textoLaudo"]}
+                for item in dados["descricoesAmostras"] if item["codigoAmostra"] not in minhas and item.get("textoLaudo")
+            ]
+            entrada = {**entrada, "textosLaudo": proprios + alheios, "textoLaudo": None}
+        for item in dados["descricoesAmostras"]:
+            item.pop("textoLaudo", None)
         destino = proxima_etapa(caso["tipoExame"], ETAPA)
         if destino is None:
             raise HTTPException(status_code=409, detail=f"O fluxo do exame {caso['tipoExame']} não passa pela Macroscopia.")
@@ -299,17 +390,7 @@ class MacroscopiaController(EtapaSetorController):
         agora = agora_iso()
         responsavel = responsavel_autenticado(usuario)
         nomes_coloracoes = await self._nomes_coloracoes()
-        laudo = (entrada.get("textoLaudo") or "").strip() or texto_consolidado(
-            numero,
-            dados["descricoesAmostras"],
-            nomes_coloracoes=nomes_coloracoes,
-            tipo_material=dados.get("tipoMaterial"),
-            peso_gramas=dados.get("pesoGramas"),
-            medidas=dados.get("medidas"),
-            sobra_em_fixador=dados.get("sobraEmFixador"),
-        )
-        if tem_lacuna_pendente(laudo):
-            raise HTTPException(status_code=422, detail="Preencha as lacunas da máscara no texto do laudo.")
+        retrato, laudo = await self._textos_da_conclusao(numero, entrada, dados["descricoesAmostras"], nomes_coloracoes)
         dados.update({
             "situacao": "CONCLUIDO",
             "descricaoMacroscopica": laudo,
@@ -317,10 +398,12 @@ class MacroscopiaController(EtapaSetorController):
             "atualizadoEm": agora,
             "registradoEm": agora,
         })
-        anterior, gravado = await self._gravar(caso, ocorrencia, entrada["versao"], dados)
+        anterior, gravado = await self._gravar(caso, ocorrencia, versao, dados)
+        if recebimentos:
+            await self._exigir_registros().concluir_recebimentos([recebimentos[codigo]["id"] for codigo in minhas], responsavel, agora)
         laudo = await self._registrar_laudo(numero, {
             "casoEtapaId": ocorrencia["id"], "registroMacroscopiaId": gravado["id"], "texto": laudo,
-            "autor": responsavel, "registradoEm": agora,
+            "textosAmostras": retrato, "autor": responsavel, "registradoEm": agora,
         }, motivo_nova_execucao="Nova macroscopia após revisão da peça")
         if await self.etapas.concluir_ocorrencia(ocorrencia["id"], responsavel, agora) is None:
             raise HTTPException(status_code=409, detail=f"A macroscopia do caso {numero} já foi concluída por outro usuário.")
@@ -341,7 +424,277 @@ class MacroscopiaController(EtapaSetorController):
             {"status": status_anterior, "etapaAtual": etapa_anterior, "registro": anterior},
             {"status": caso["status"], "etapaAtual": destino, "registro": gravado, "laudo": laudo, "proximaOcorrencia": proxima},
         )
-        return await self.obter_registro(numero)
+        return await self.obter_registro(numero, usuario)
+
+    # --- Recebimento por amostra (M18, visita do HC de 23/12) ------------------------------
+
+    async def _recebimentos(self, ocorrencia: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+        """Recebimentos da ocorrência por amostra; vazio se o caso foi recebido inteiro ou ainda não chegou."""
+        if ocorrencia is None:
+            return {}
+        itens = await self._exigir_registros().listar_recebimentos([ocorrencia["id"]])
+        return {item["codigoAmostra"]: item for item in itens}
+
+    @staticmethod
+    def _editavel_por(recebimento: dict[str, Any] | None, usuario: dict[str, Any] | None) -> bool:
+        """A amostra é da pessoa e ainda não foi concluída."""
+        if recebimento is None or usuario is None or recebimento.get("concluidaEm"):
+            return False
+        return recebimento["recebidaPor"].get("login") == responsavel_autenticado(usuario)["login"]
+
+    def _exigir_amostra_editavel(
+        self, recebimentos: dict[str, dict[str, Any]], codigo: str, amostras: list[dict[str, Any]], usuario: dict[str, Any]
+    ) -> None:
+        """Com o caso recebido em parte, cada pessoa só altera as próprias amostras ainda não concluídas."""
+        if not recebimentos or self._editavel_por(recebimentos.get(codigo), usuario):
+            return
+        rotulo = f"A amostra {_numeros(amostras, [codigo]) or codigo}"
+        recebimento = recebimentos.get(codigo)
+        if recebimento is None:
+            raise HTTPException(status_code=409, detail=f"{rotulo} ainda não foi recebida. Receba-a pela leitura do código na fila.")
+        if recebimento["recebidaPor"].get("login") != responsavel_autenticado(usuario)["login"]:
+            nome = recebimento["recebidaPor"].get("nome") or "outra pessoa"
+            raise HTTPException(status_code=403, detail=f"{rotulo} foi recebida por {nome}; só essa pessoa pode alterá-la.")
+        raise HTTPException(status_code=409, detail=f"{rotulo} já foi concluída e não pode ser alterada.")
+
+    async def _exigir_amostra_da_pessoa(
+        self, caso: dict[str, Any], ocorrencia: dict[str, Any], codigo: str, usuario: dict[str, Any]
+    ) -> None:
+        self._exigir_amostra_editavel(await self._recebimentos(ocorrencia), codigo, amostras_do_caso(caso), usuario)
+
+    async def _dados_mesclados(
+        self,
+        caso: dict[str, Any],
+        ocorrencia: dict[str, Any],
+        entrada: dict[str, Any],
+        usuario: dict[str, Any],
+        recebimentos: dict[str, dict[str, Any]],
+    ) -> tuple[dict[str, Any], int]:
+        """Formulário normalizado e versão a gravar.
+
+        Com recebimento por amostra, o rascunho é um só para várias pessoas: aplica do formulário
+        só as amostras da pessoa e mantém as demais como gravadas, na versão atual. Uma amostra
+        alheia alterada no formulário é recusada (403); igual à gravada ou ausente, fica como está.
+        """
+        amostras = amostras_do_caso(caso)
+        if not recebimentos:
+            return self._dados_registro(entrada, amostras), entrada["versao"]
+        # Sem o material do caso como padrão: ele é o consolidado de amostras de outras pessoas.
+        sem_padrao = {**entrada, **{campo: None for campo in CAMPOS_MATERIAL_AMOSTRA}}
+        dados = self._dados_registro(sem_padrao, amostras)
+        atual = material_por_amostra(await self._exigir_registros().buscar_por_ocorrencia(ocorrencia["id"]))
+        gravadas = {item["codigoAmostra"]: item for item in (atual or {}).get("descricoesAmostras") or []}
+        vazias = {item["codigoAmostra"]: item for item in self._dados_registro({}, amostras)["descricoesAmostras"]}
+        enviadas = {normalizar_codigo(str(item["codigoAmostra"])) for item in entrada.get("descricoesAmostras") or []}
+        descricoes = []
+        for item in dados["descricoesAmostras"]:
+            codigo = item["codigoAmostra"]
+            if self._editavel_por(recebimentos.get(codigo), usuario):
+                descricoes.append(item)
+                continue
+            gravada = gravadas.get(codigo) or vazias[codigo]
+            if codigo in enviadas and any(_normal(item.get(campo)) != _normal(gravada.get(campo)) for campo in _CAMPOS_DA_AMOSTRA):
+                self._exigir_amostra_editavel(recebimentos, codigo, amostras, usuario)
+            descricoes.append(dict(gravada))
+        return {"descricoesAmostras": descricoes, **material_consolidado(descricoes)}, (atual["versao"] if atual else 0)
+
+    async def _concluir_minhas_amostras(
+        self,
+        caso: dict[str, Any],
+        ocorrencia: dict[str, Any],
+        versao: int,
+        dados: dict[str, Any],
+        avaliadas: list[dict[str, Any]],
+        entrada: dict[str, Any],
+        faltam: list[str],
+        recebimentos: dict[str, dict[str, Any]],
+        usuario: dict[str, Any],
+        ip: str | None,
+    ) -> dict[str, Any]:
+        """Conclusão parcial: grava o texto das amostras da pessoa e as fecha; o caso fica na Macroscopia."""
+        numero = caso["numeroInterno"]
+        amostras = amostras_do_caso(caso)
+        minhas = [item["codigoAmostra"] for item in avaliadas]
+        editados = {
+            normalizar_codigo(str(item["codigoAmostra"])): (item.get("texto") or "").strip()
+            for item in entrada.get("textosLaudo") or []
+        }
+        nomes_coloracoes = await self._nomes_coloracoes()
+        pendencias = []
+        for item in avaliadas:
+            texto = editados.get(item["codigoAmostra"]) or texto_amostra(item, nomes_coloracoes)
+            if tem_lacuna_pendente(texto):
+                pendencias.append(f"Preencha as lacunas da máscara no texto da a{rotulo_amostra(item)[1:]}.")
+            item["textoLaudo"] = texto
+        if pendencias:
+            raise HTTPException(status_code=422, detail=" ".join(pendencias))
+        for item in dados["descricoesAmostras"]:
+            item.pop("cassetes", None)  # o retrato dos cassetes é feito na conclusão do caso
+        responsavel, agora = responsavel_autenticado(usuario), agora_iso()
+        dados.update({"situacao": "RASCUNHO", "responsavel": responsavel, "atualizadoEm": agora})
+        anterior, gravado = await self._gravar(caso, ocorrencia, versao, dados)
+        await self._exigir_registros().concluir_recebimentos([recebimentos[codigo]["id"] for codigo in minhas], responsavel, agora)
+        await self.casos.adicionar_historico(numero, _evento_historico(
+            responsavel, "MACROSCOPIA_AMOSTRAS_CONCLUIDAS", "Amostras concluídas na Macroscopia",
+            f"Amostra{'s' if len(minhas) != 1 else ''} {_numeros(amostras, minhas)} concluída{'s' if len(minhas) != 1 else ''} "
+            f"por {responsavel['nome']}. Falta{'m' if len(faltam) != 1 else ''} a{'s' if len(faltam) != 1 else ''} "
+            f"{_numeros(amostras, faltam)}.",
+            setor=SETOR_MACROSCOPIA, ocorrido_em=agora,
+        ))
+        await _auditar(
+            self.session, usuario, ip, "MACROSCOPIA_AMOSTRAS_CONCLUIDAS", f"caso_ap:{numero}",
+            {"registro": anterior}, {"registro": gravado, "amostras": minhas, "faltam": faltam},
+        )
+        return await self.obter_registro(numero, usuario)
+
+    def _situacao_recebimento(
+        self,
+        amostras: list[dict[str, Any]],
+        ocorrencia: dict[str, Any] | None,
+        recebimentos: dict[str, dict[str, Any]],
+        usuario: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Quem recebeu cada amostra: o caso inteiro (como antes do M18), por amostra ou ninguém ainda."""
+        inteiro = ocorrencia is not None and ocorrencia["status"] != "PENDENTE" and not recebimentos
+        itens = []
+        for amostra in amostras:
+            recebimento = recebimentos.get(amostra["codigoAmostra"])
+            itens.append({
+                **amostra,
+                "recebidaPor": recebimento["recebidaPor"] if recebimento else (ocorrencia or {}).get("responsavelInicio") if inteiro else None,
+                "recebidaEm": recebimento["recebidaEm"] if recebimento else (ocorrencia or {}).get("iniciadaEm") if inteiro else None,
+                "concluidaEm": recebimento["concluidaEm"] if recebimento else None,
+                "minha": inteiro or self._editavel_por(recebimento, usuario),
+            })
+        return {
+            "modo": "INTEIRO" if inteiro else "POR_AMOSTRA" if recebimentos else "NAO_RECEBIDO",
+            "total": len(amostras),
+            "recebidas": len(amostras) if inteiro else len(recebimentos),
+            "concluidas": sum(1 for item in recebimentos.values() if item.get("concluidaEm")),
+            "amostras": itens,
+        }
+
+    @staticmethod
+    def _amostra_lida(codigo: str, amostras: list[dict[str, Any]], numero_interno: str) -> str | None:
+        """Amostra indicada pela leitura: código do item ou os 3 últimos dígitos da etiqueta de 10.
+
+        O número interno é também o código do item da 1ª amostra; lido, indica o caso, não a amostra.
+        """
+        leitura = normalizar_codigo(codigo)
+        if leitura == numero_interno:
+            return None
+        if any(item["codigoAmostra"] == leitura for item in amostras):
+            return leitura
+        _, numero = extrair_codigo_e_amostra(leitura)
+        if numero and numero.isdigit():
+            return next(
+                (item["codigoAmostra"] for item in amostras
+                 if str(item["numeroAmostra"]).isdigit() and int(item["numeroAmostra"]) == int(numero)),
+                None,
+            )
+        return None
+
+    async def consultar_recebimento(self, codigo: str, usuario: dict[str, Any]) -> dict[str, Any]:
+        """Leitura do código: as amostras do caso, quem já as recebeu e a amostra da etiqueta lida."""
+        caso, ocorrencia = await self._caso_para_chegada(codigo)
+        amostras = amostras_do_caso(caso)
+        solicitacao = caso.get("solicitacao") or {}
+        return {
+            "numeroInterno": caso["numeroInterno"],
+            "tipoExame": caso["tipoExame"],
+            "urgente": bool(caso.get("urgente")),
+            "nomePaciente": solicitacao.get("nomePaciente"),
+            "amostraLida": self._amostra_lida(codigo, amostras, caso["numeroInterno"]),
+            **self._situacao_recebimento(amostras, ocorrencia, await self._recebimentos(ocorrencia), usuario),
+        }
+
+    async def receber_amostras(
+        self, codigo: str, codigos_amostra: list[str] | None, usuario: dict[str, Any], ip: str | None
+    ) -> dict[str, Any]:
+        """Recebe as amostras marcadas (todas as livres sem lista); todas de uma vez é a chegada de sempre."""
+        caso, ocorrencia = await self._caso_para_chegada(codigo)
+        numero = caso["numeroInterno"]
+        amostras = amostras_do_caso(caso)
+        por_codigo = {item["codigoAmostra"]: item for item in amostras}
+        recebimentos = await self._recebimentos(ocorrencia)
+        if ocorrencia["status"] != "PENDENTE" and not recebimentos:
+            quem = (ocorrencia.get("responsavelInicio") or {}).get("nome") or "outra pessoa"
+            raise HTTPException(status_code=409, detail=f"O caso {numero} já foi recebido inteiro por {quem} na Macroscopia.")
+        if codigos_amostra is None:
+            selecionadas = [item for item in por_codigo if item not in recebimentos]
+            if not selecionadas:
+                raise HTTPException(status_code=409, detail=f"Todas as amostras do caso {numero} já foram recebidas.")
+        else:
+            selecionadas = []
+            for bruto in codigos_amostra:
+                codigo_amostra = normalizar_codigo(bruto)
+                if codigo_amostra not in por_codigo:
+                    raise HTTPException(status_code=422, detail=f"A amostra {codigo_amostra} não pertence a este caso.")
+                if recebido := recebimentos.get(codigo_amostra):
+                    nome = recebido["recebidaPor"].get("nome") or "outra pessoa"
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"A amostra {por_codigo[codigo_amostra]['numeroAmostra']} já foi recebida por {nome}.",
+                    )
+                if codigo_amostra not in selecionadas:
+                    selecionadas.append(codigo_amostra)
+            if not selecionadas:
+                raise HTTPException(status_code=422, detail="Marque ao menos uma amostra a receber.")
+        if not recebimentos and len(selecionadas) == len(amostras):
+            # Uma pessoa com todas as amostras: a chegada de antes do M18, sem restrição por amostra.
+            chegada = await self.registrar_chegada(numero, usuario, ip)
+            return {"registrada": chegada["registrada"], **await self.consultar_recebimento(numero, usuario)}
+
+        responsavel, agora = responsavel_autenticado(usuario), agora_iso()
+        status_anterior = caso["status"]
+        primeiro = ocorrencia["status"] == "PENDENTE"
+        if primeiro:
+            iniciada = await self.etapas.iniciar_ocorrencia(ocorrencia["id"], responsavel, agora)
+            if iniciada is None:
+                raise HTTPException(status_code=409, detail=f"Outra pessoa acabou de receber o caso {numero}. Leia o código de novo.")
+            ocorrencia = iniciada
+            caso["status"] = STATUS_CASO_POR_ETAPA[ETAPA]
+            await self.casos.salvar_caso(caso)
+        try:
+            gravados = await self._exigir_registros().registrar_recebimentos(numero, ocorrencia["id"], selecionadas, responsavel, agora)
+        except IntegrityError as erro:  # outra pessoa marcou a mesma amostra ao mesmo tempo
+            await self.session.rollback()
+            raise HTTPException(
+                status_code=409, detail="Outra pessoa acabou de receber uma das amostras marcadas. Leia o código de novo.",
+            ) from erro
+        plural = "s" if len(selecionadas) != 1 else ""
+        await self.casos.adicionar_historico(numero, _evento_historico(
+            responsavel,
+            "ETAPA_RECEBIDA" if primeiro else "AMOSTRAS_RECEBIDAS",
+            "Recebido na Macroscopia" if primeiro else "Amostras recebidas na Macroscopia",
+            f"Amostra{plural} {_numeros(amostras, selecionadas)} recebida{plural} por {responsavel['nome']} "
+            f"({len(recebimentos) + len(gravados)} de {len(amostras)}).",
+            setor=SETOR_MACROSCOPIA, ocorrido_em=agora,
+        ))
+        await _auditar(
+            self.session, usuario, ip, "MACROSCOPIA_RECEBIMENTO_AMOSTRAS", f"caso_ap:{numero}",
+            {"status": status_anterior, "recebimentos": list(recebimentos.values())},
+            {"status": caso["status"], "ocorrencia": ocorrencia, "recebidas": gravados},
+        )
+        return {"registrada": True, **await self.consultar_recebimento(numero, usuario)}
+
+    async def listar_fila(self, situacao: SituacaoFila = "TODAS", com_nao_recebidas: bool = False) -> list[dict[str, Any]]:
+        """Fila com a situação do recebimento por amostra: “Parcial (2 de 4)” e o filtro de não recebidas."""
+        itens = await super().listar_fila(situacao)
+        recebimentos = await self._exigir_registros().listar_recebimentos([item["ocorrenciaId"] for item in itens])
+        por_ocorrencia: dict[int, list[dict[str, Any]]] = {}
+        for recebimento in recebimentos:
+            por_ocorrencia.setdefault(recebimento["casoEtapaId"], []).append(recebimento)
+        for item in itens:
+            linhas = por_ocorrencia.get(item["ocorrenciaId"], [])
+            total = item["quantidadeAmostras"] or 0
+            item["amostrasRecebidas"] = len(linhas) if linhas else 0 if item["situacao"] == "PENDENTE" else total
+            item["amostrasConcluidas"] = sum(1 for linha in linhas if linha.get("concluidaEm"))
+            item["recebimentoPorAmostra"] = bool(linhas)
+            item["responsaveisAmostras"] = sorted({linha["recebidaPor"].get("nome") or "" for linha in linhas} - {""})
+        if com_nao_recebidas:
+            itens = [item for item in itens if item["amostrasRecebidas"] < (item["quantidadeAmostras"] or 0)]
+        return itens
 
 
     # --- Clivagem em cassetes (M5, change add-macroscopy-grossing-materials) ---------------
@@ -356,10 +709,10 @@ class MacroscopiaController(EtapaSetorController):
         codigos_ativos: set[str],
         codigos_preservados: set[str] | None = None,
     ) -> dict[str, Any]:
-        """Valida fragmentos (1 a 10 ou “Vários”) e colorações ativas do catálogo; a H&E é implícita."""
+        """Valida fragmentos (1 a 99, ou “Vários” dos clientes antigos) e colorações ativas; a H&E é implícita."""
         quantidade, varios = entrada.get("quantidadeFragmentos"), bool(entrada.get("fragmentosVarios"))
         if quantidade and varios:
-            raise HTTPException(status_code=422, detail="Informe a quantidade de fragmentos (1 a 10) ou “Vários”, não os dois.")
+            raise HTTPException(status_code=422, detail="Informe a quantidade de fragmentos ou “Vários”, não os dois.")
         permitidos = codigos_ativos | (codigos_preservados or set())
         coloracoes: list[str] = []
         for bruto in entrada.get("coloracoesEspeciais") or []:
@@ -432,11 +785,11 @@ class MacroscopiaController(EtapaSetorController):
         amostra = next((item for item in amostras_do_caso(caso) if item["codigoAmostra"] == codigo_amostra), None)
         if amostra is None:
             raise HTTPException(status_code=422, detail=f"A amostra {codigo_amostra} não pertence a este caso.")
+        await self._exigir_amostra_da_pessoa(caso, ocorrencia, codigo_amostra, usuario)
         rotulo = self._validar_rotulo(entrada.get("rotulo") or proximo_rotulo(cassetes), codigo_amostra, cassetes)
         codigos_ativos = {item["codigo"] for item in await self._coloracoes_ativas()}
+        # M16: a descrição é da amostra; o cassete novo não herda nem pede descrição.
         campos = self._campos_cassete(entrada, codigos_ativos)
-        if campos["descricao"] is None and not any(item["codigoAmostra"] == codigo_amostra for item in cassetes):
-            campos["descricao"] = amostra["descricaoMaterial"] or None  # 1º cassete herda a descrição da amostra
         registros = self._exigir_registros()
         criado = await registros.criar_cassete(numero, await registros.proximo_codigo_cassete(numero), codigo_amostra, {
             "tipoItem": "BLOCO",
@@ -456,13 +809,17 @@ class MacroscopiaController(EtapaSetorController):
         caso, ocorrencia, cassetes = await self._clivagem_editavel(entrada["numeroInterno"])
         numero = caso["numeroInterno"]
         anterior = self._cassete_da_ocorrencia(entrada["codigo"], cassetes, ocorrencia, numero)
+        await self._exigir_amostra_da_pessoa(caso, ocorrencia, anterior["codigoAmostra"], usuario)
         rotulo = self._validar_rotulo(entrada["rotulo"], anterior["codigoAmostra"], cassetes, anterior["codigo"])
         codigos_ativos = {item["codigo"] for item in await self._coloracoes_ativas()}
         codigos_preservados = {str(c).strip().upper() for c in anterior.get("coloracoesEspeciais") or []}
         dados = {chave: valor for chave, valor in anterior.items() if chave not in ("codigo", "codigoAmostra")}
+        campos = self._campos_cassete(entrada, codigos_ativos, codigos_preservados)
+        if campos["descricao"] is None:
+            campos["descricao"] = anterior.get("descricao")  # a tela não edita mais; preserva a dos antigos
         dados.update({
             "rotulo": rotulo,
-            **self._campos_cassete(entrada, codigos_ativos, codigos_preservados),
+            **campos,
             "atualizadoPor": responsavel_autenticado(usuario),
             "atualizadoEm": agora_iso(),
         })
@@ -474,11 +831,61 @@ class MacroscopiaController(EtapaSetorController):
         """Remoção lógica antes da conclusão (sem DELETE físico, 06-arquitetura.md)."""
         caso, ocorrencia, cassetes = await self._clivagem_editavel(numero)
         anterior = self._cassete_da_ocorrencia(codigo, cassetes, ocorrencia, caso["numeroInterno"])
+        await self._exigir_amostra_da_pessoa(caso, ocorrencia, anterior["codigoAmostra"], usuario)
         dados = {chave: valor for chave, valor in anterior.items() if chave not in ("codigo", "codigoAmostra")}
         dados.update({"removidoPor": responsavel_autenticado(usuario), "removidoEm": agora_iso()})
-        gravado = await self._exigir_registros().atualizar_cassete(anterior["codigo"], dados)
+        registros = self._exigir_registros()
+        gravado = await registros.atualizar_cassete(anterior["codigo"], dados)
         await _auditar(self.session, usuario, ip, "MACROSCOPIA_CASSETE_REMOVIDO", f"item_material:{anterior['codigo']}", anterior, gravado)
+        # M16: “Se eu tenho A1, é porque eu tenho A2”; a subdivisão que sobra sozinha volta à letra.
+        base = base_do_rotulo(anterior["rotulo"])
+        restantes = subdivisoes([item for item in cassetes if item["codigo"] != anterior["codigo"]], base)
+        if len(restantes) == 1 and restantes[0]["rotulo"] != base:
+            unico = restantes[0]
+            dados_unico = {chave: valor for chave, valor in unico.items() if chave not in ("codigo", "codigoAmostra")}
+            dados_unico.update({"rotulo": base, "atualizadoPor": responsavel_autenticado(usuario), "atualizadoEm": agora_iso()})
+            regravado = await registros.atualizar_cassete(unico["codigo"], dados_unico)
+            await _auditar(self.session, usuario, ip, "MACROSCOPIA_CASSETE_ALTERADO", f"item_material:{unico['codigo']}", unico, regravado)
         return {"cassetes": await self._cassetes(caso["numeroInterno"])}
+
+    async def subdividir_cassete(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
+        """“+ subdividir” (M16): `A` vira `A1` (mesmo código) e ganha `A2`; com `A1`…`An`, cria `An+1`."""
+        return await self._com_codigo_unico(lambda: self._subdividir_cassete(entrada, usuario, ip))
+
+    async def _subdividir_cassete(self, entrada: dict[str, Any], usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
+        caso, ocorrencia, cassetes = await self._clivagem_editavel(entrada["numeroInterno"])
+        numero = caso["numeroInterno"]
+        origem = self._cassete_da_ocorrencia(entrada["codigo"], cassetes, ocorrencia, numero)
+        await self._exigir_amostra_da_pessoa(caso, ocorrencia, origem["codigoAmostra"], usuario)
+        base = base_do_rotulo(origem["rotulo"])
+        registros, responsavel, agora = self._exigir_registros(), responsavel_autenticado(usuario), agora_iso()
+        antes = [dict(item) for item in subdivisoes(cassetes, base)]
+        renomeado = None
+        if origem["rotulo"] == base:
+            dados = {chave: valor for chave, valor in origem.items() if chave not in ("codigo", "codigoAmostra")}
+            dados.update({"rotulo": f"{base}1", "atualizadoPor": responsavel, "atualizadoEm": agora})
+            renomeado = await registros.atualizar_cassete(origem["codigo"], dados)
+            cassetes = [renomeado if item["codigo"] == origem["codigo"] else item for item in cassetes]
+        rotulo = proxima_subdivisao(cassetes, base)
+        if not ROTULO_CASSETE.match(rotulo):
+            raise HTTPException(status_code=422, detail=f"O cassete {base} já tem o máximo de subdivisões.")
+        criado = await registros.criar_cassete(numero, await registros.proximo_codigo_cassete(numero), origem["codigoAmostra"], {
+            "tipoItem": "BLOCO",
+            "rotulo": rotulo,
+            "quantidadeFragmentos": None,
+            "fragmentosVarios": False,
+            "descricao": None,
+            "coloracoesEspeciais": [],
+            "origem": "ROTINA",
+            "status": "DISPONIVEL",
+            "ocorrenciaMacroscopiaId": ocorrencia["id"],
+            "criadoPor": responsavel,
+            "criadoEm": agora,
+        })
+        # Uma auditoria só para a operação: renomear e criar nunca aparecem separados.
+        await _auditar(self.session, usuario, ip, "MACROSCOPIA_CASSETE_SUBDIVIDIDO", f"item_material:{origem['codigo']}",
+                       {"cassetes": antes}, {"renomeado": renomeado, "criado": criado})
+        return {"cassetes": await self._cassetes(numero)}
 
     async def _descartar_cassetes_da_ocorrencia(
         self, numero: str, ocorrencia: dict[str, Any], usuario: dict[str, Any], ip: str | None, agora: str
@@ -505,15 +912,18 @@ class MacroscopiaController(EtapaSetorController):
         registros = self._exigir_registros()
         responsavel, agora = responsavel_autenticado(usuario), agora_iso()
         criados: list[dict[str, Any]] = []
+        recebimentos = await self._recebimentos(ocorrencia)
         for amostra in amostras_do_caso(caso):
             if any(item["codigoAmostra"] == amostra["codigoAmostra"] for item in cassetes):
                 continue
+            if recebimentos and not self._editavel_por(recebimentos.get(amostra["codigoAmostra"]), usuario):
+                continue  # M18: só as amostras da pessoa
             criado = await registros.criar_cassete(numero, await registros.proximo_codigo_cassete(numero), amostra["codigoAmostra"], {
                 "tipoItem": "BLOCO",
                 "rotulo": proximo_rotulo(cassetes),
                 "quantidadeFragmentos": None,
                 "fragmentosVarios": False,
-                "descricao": amostra["descricaoMaterial"] or None,
+                "descricao": None,  # M16: a descrição é da amostra
                 "coloracoesEspeciais": [],
                 "origem": "ROTINA",
                 "status": "DISPONIVEL",
@@ -694,6 +1104,42 @@ class MacroscopiaController(EtapaSetorController):
 
     # --- Laudo macroscópico versionado (M7, change add-macroscopy-report) -----------------
 
+    async def _textos_da_conclusao(
+        self, numero: str, entrada: dict[str, Any], descricoes: list[dict[str, Any]], nomes_coloracoes: dict[str, str]
+    ) -> tuple[list[dict[str, Any]] | None, str]:
+        """Retrato dos textos por amostra e texto do caso (M17).
+
+        Cliente anterior ao M17 que manda só `textoLaudo` grava o texto único, como antes (retrato nulo).
+        """
+        editados = {
+            str(item["codigoAmostra"]).strip().upper(): (item.get("texto") or "").strip()
+            for item in entrada.get("textosLaudo") or []
+        }
+        texto_unico = (entrada.get("textoLaudo") or "").strip()
+        if texto_unico and not editados:
+            if tem_lacuna_pendente(texto_unico):
+                raise HTTPException(status_code=422, detail="Preencha as lacunas da máscara no texto do laudo.")
+            return None, texto_unico
+        codigos = {item["codigoAmostra"] for item in descricoes}
+        if desconhecidas := sorted(set(editados) - codigos):
+            raise HTTPException(status_code=422, detail=f"A amostra {desconhecidas[0]} não pertence a este caso.")
+        textos: dict[str, str] = {}
+        pendencias: list[str] = []
+        for item in descricoes:
+            texto = editados.get(item["codigoAmostra"]) or texto_amostra(item, nomes_coloracoes)
+            if tem_lacuna_pendente(texto):
+                pendencias.append(f"Preencha as lacunas da máscara no texto da a{rotulo_amostra(item)[1:]}.")
+            textos[item["codigoAmostra"]] = texto
+        if pendencias:
+            raise HTTPException(status_code=422, detail=" ".join(pendencias))
+        retrato = retrato_textos(descricoes, textos)
+        # Nova macroscopia após revisão da peça: a amostra continua a numeração das suas versões.
+        anterior = _laudo_vigente(await self._exigir_registros().listar_laudos(numero))
+        versoes = {item["codigoAmostra"]: item["versao"] for item in (anterior or {}).get("textosAmostras") or []}
+        for item in retrato:
+            item["versao"] = versoes.get(item["codigoAmostra"], 0) + 1
+        return retrato, texto_do_caso(numero, retrato)
+
     async def _registrar_laudo(
         self, numero: str, dados: dict[str, Any], motivo_nova_execucao: str | None = None
     ) -> dict[str, Any]:
@@ -723,6 +1169,13 @@ class MacroscopiaController(EtapaSetorController):
         vigente = _laudo_vigente(await self._exigir_registros().listar_laudos(numero))
         if vigente is None:
             raise HTTPException(status_code=409, detail=f"O caso {numero} ainda não tem laudo macroscópico.")
+        if vigente.get("textosAmostras"):
+            return await self._corrigir_texto_amostra(caso, vigente, entrada, texto, motivo, usuario, ip)
+        if entrada.get("codigoAmostra"):
+            raise HTTPException(
+                status_code=422,
+                detail="Este laudo está no formato anterior (texto único do caso): corrija o texto do caso, sem escolher amostra.",
+            )
         if vigente["versao"] != entrada["versaoVigente"]:
             raise HTTPException(
                 status_code=409,
@@ -751,3 +1204,52 @@ class MacroscopiaController(EtapaSetorController):
         )
         return {"vigente": nova, "versoes": await self._exigir_registros().listar_laudos(numero)}
 
+    async def _corrigir_texto_amostra(
+        self,
+        caso: dict[str, Any],
+        vigente: dict[str, Any],
+        entrada: dict[str, Any],
+        texto: str,
+        motivo: str,
+        usuario: dict[str, Any],
+        ip: str | None,
+    ) -> dict[str, Any]:
+        """Correção de uma amostra (M17): só ela sobe de versão; o texto do caso é refeito."""
+        numero = caso["numeroInterno"]
+        codigo = str(entrada.get("codigoAmostra") or "").strip().upper()
+        if not codigo:
+            raise HTTPException(status_code=422, detail="Escolha a amostra cujo texto será corrigido.")
+        retrato = [dict(item) for item in vigente["textosAmostras"]]
+        alvo = next((item for item in retrato if item["codigoAmostra"] == codigo), None)
+        if alvo is None:
+            raise HTTPException(status_code=422, detail=f"A amostra {codigo} não pertence a este caso.")
+        rotulo = rotulo_amostra(alvo)
+        if alvo["versao"] != entrada["versaoVigente"]:
+            raise HTTPException(
+                status_code=409,
+                detail=f"O texto da {rotulo[0].lower()}{rotulo[1:]} já está na versão {alvo['versao']}. Recarregue a página antes de corrigir.",
+            )
+        if texto == (alvo.get("texto") or "").strip():
+            raise HTTPException(status_code=422, detail="O texto corrigido é igual ao da versão vigente.")
+        if tem_lacuna_pendente(texto):
+            raise HTTPException(status_code=422, detail="Preencha as lacunas da máscara no texto do laudo.")
+        anterior = dict(alvo)
+        alvo.update({"texto": texto, "versao": alvo["versao"] + 1})
+
+        agora = agora_iso()
+        responsavel = responsavel_autenticado(usuario)
+        nova = await self._registrar_laudo(numero, {
+            "casoEtapaId": vigente["casoEtapaId"], "registroMacroscopiaId": vigente["registroMacroscopiaId"],
+            "texto": texto_do_caso(numero, retrato), "textosAmostras": retrato,
+            "autor": responsavel, "registradoEm": agora, "motivoCorrecao": f"Amostra {alvo['numeroAmostra']}: {motivo}",
+        })
+        await self.casos.adicionar_historico(numero, _evento_historico(
+            responsavel, "LAUDO_MACROSCOPICO_CORRIGIDO", "Laudo macroscópico corrigido",
+            f"{rotulo}: versão {alvo['versao']} (substitui a versão {anterior['versao']}). Motivo: {motivo}",
+            setor=SETOR_MACROSCOPIA, ocorrido_em=agora,
+        ))
+        await _auditar(
+            self.session, usuario, ip, "MACROSCOPIA_LAUDO_CORRIGIDO", f"caso_ap:{numero}",
+            {"laudo": vigente, "amostra": anterior}, {"laudo": nova, "amostra": alvo},
+        )
+        return {"vigente": nova, "versoes": await self._exigir_registros().listar_laudos(numero)}

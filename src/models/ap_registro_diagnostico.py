@@ -36,6 +36,9 @@ class ApRegistroDiagnostico(Base):
     autor: Mapped[str] = mapped_column(Text, nullable=False)
     registrado_em: Mapped[str] = mapped_column(String(40), nullable=False)
     motivo_correcao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # M17: retrato JSON dos textos por amostra nesta versão do laudo
+    # ([{codigoAmostra, numeroAmostra, descricaoMaterial, texto, versao}]); nulo no formato anterior.
+    textos_amostras: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     # Revisão do parecer pelo patologista (aprovação ou devolução); revisor no formato {"login", "nome"}.
     revisado_por: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -27,6 +27,8 @@ from ..schemas.macroscopia import (
     ConcluirMacroscopiaInput,
     NaoConformidadeMacroscopiaInput,
     NovoCasseteInput,
+    SubdividirCasseteInput,
+    ReceberAmostrasInput,
     RegistrarChegadaInput,
     RegistroMacroscopiaInput,
     RevisaoPecaInput,
@@ -55,13 +57,15 @@ def _controller(
 @router.get("/fila")
 async def listar_fila(
     situacao: SituacaoFila = Query(default="TODAS"),
+    com_nao_recebidas: bool = Query(default=False, alias="comNaoRecebidas"),
     usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.MACROSCOPIA_REGISTRAR)),
     casos: ReceptionProviderInterface = Depends(get_reception_provider),
     etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
+    registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
     session: AsyncSession = Depends(get_app_db_session),
 ) -> list[dict[str, Any]]:
-    """Fila da bancada: urgentes no topo e, depois, a solicitação mais antiga."""
-    return await _controller(casos, etapas, session).listar_fila(situacao)
+    """Fila da bancada: urgentes no topo e, depois, a solicitação mais antiga; recebimento por amostra (M18)."""
+    return await _controller(casos, etapas, session, registros).listar_fila(situacao, com_nao_recebidas)
 
 
 @router.post("/chegadas")
@@ -82,6 +86,38 @@ async def registrar_chegada(
         await _conflito_integridade(session, erro)
 
 
+@router.get("/recebimento")
+async def consultar_recebimento(
+    codigo: str = Query(min_length=1, max_length=80, description="Código lido: solicitação (7 dígitos), etiqueta (10) ou número interno"),
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.MACROSCOPIA_REGISTRAR)),
+    casos: ReceptionProviderInterface = Depends(get_reception_provider),
+    etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
+    registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+    session: AsyncSession = Depends(get_app_db_session),
+) -> dict[str, Any]:
+    """Amostras do caso lido, quem já recebeu cada uma e a amostra da etiqueta (M18)."""
+    return await _controller(casos, etapas, session, registros).consultar_recebimento(codigo, usuario)
+
+
+@router.post("/recebimento")
+async def receber_amostras(
+    entrada: ReceberAmostrasInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.MACROSCOPIA_REGISTRAR)),
+    casos: ReceptionProviderInterface = Depends(get_reception_provider),
+    etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
+    registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+    session: AsyncSession = Depends(get_app_db_session),
+) -> dict[str, Any]:
+    """Recebe as amostras marcadas; a mesma amostra recebida ao mesmo tempo por outra pessoa dá 409."""
+    try:
+        return await _controller(casos, etapas, session, registros).receber_amostras(
+            entrada.codigo, entrada.amostras, usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(session, erro)
+
+
 @router.get("/registro")
 async def obter_registro(
     numero: str = Query(min_length=1, max_length=40, description="Número interno, ex.: HP-0001/26"),
@@ -93,7 +129,7 @@ async def obter_registro(
     session: AsyncSession = Depends(get_app_db_session),
 ) -> dict[str, Any]:
     """Caso, amostras e registro da bancada (rascunho em andamento ou último concluído)."""
-    return await _controller(casos, etapas, session, registros, catalogo).obter_registro(numero)
+    return await _controller(casos, etapas, session, registros, catalogo).obter_registro(numero, usuario)
 
 
 @router.put("/registro")
@@ -192,6 +228,25 @@ async def remover_cassete(
     return await _controller(casos, etapas, session, registros).remover_cassete(
         numero, codigo, usuario, _ip_origem(request)
     )
+
+
+@router.post("/cassetes/subdivisao")
+async def subdividir_cassete(
+    entrada: SubdividirCasseteInput,
+    request: Request,
+    usuario: dict[str, Any] = Depends(exigir_permissao(Permissao.MACROSCOPIA_REGISTRAR)),
+    casos: ReceptionProviderInterface = Depends(get_reception_provider),
+    etapas: CasoEtapaProviderInterface = Depends(get_caso_etapa_provider),
+    registros: MacroscopiaProviderInterface = Depends(get_macroscopia_provider),
+    session: AsyncSession = Depends(get_app_db_session),
+) -> dict[str, Any]:
+    """“+ subdividir” (M16): `A` vira `A1` e ganha `A2`, numa operação só; com `A1`…, cria o próximo."""
+    try:
+        return await _controller(casos, etapas, session, registros).subdividir_cassete(
+            entrada.model_dump(by_alias=True), usuario, _ip_origem(request)
+        )
+    except IntegrityError as erro:
+        await _conflito_integridade(session, erro)
 
 
 @router.post("/cassetes/por-amostra")

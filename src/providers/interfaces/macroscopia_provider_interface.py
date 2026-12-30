@@ -54,6 +54,28 @@ class MacroscopiaProviderInterface(ABC):
     # --- Laudo macroscópico versionado (add-macroscopy-report) ---
 
     @abstractmethod
+    async def listar_recebimentos(self, caso_etapa_ids: list[int]) -> list[dict[str, Any]]:
+        """Recebimentos por amostra (M18) das ocorrências informadas, numa consulta só."""
+        ...
+
+    @abstractmethod
+    async def registrar_recebimentos(
+        self, caso_numero: str, caso_etapa_id: int, codigos_amostra: list[str], responsavel: dict[str, Any], em: str
+    ) -> list[dict[str, Any]]:
+        """Grava o recebimento das amostras; a unicidade por ocorrência barra a segunda pessoa."""
+        ...
+
+    @abstractmethod
+    async def concluir_recebimentos(self, ids: list[int], responsavel: dict[str, Any], em: str) -> int:
+        """Marca as amostras como concluídas pela pessoa; devolve quantas mudaram."""
+        ...
+
+    @abstractmethod
+    async def copiar_recebimentos(self, de_caso_etapa_id: int, para_caso_etapa_id: int) -> int:
+        """Retorno por erro: a nova ocorrência mantém os responsáveis, sem as conclusões."""
+        ...
+
+    @abstractmethod
     async def listar_laudos(self, caso_numero: str) -> list[dict[str, Any]]:
         """Versões do laudo macroscópico do caso, da 1 à vigente."""
 

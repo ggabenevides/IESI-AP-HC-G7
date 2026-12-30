@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..helpers.caso_etapa_helper import observacao_retorno
 from ..helpers.clivagem_helper import COLORACAO_IMPLICITA, ordem_rotulo
 from ..helpers.fluxo_helper import STATUS_CASO_POR_ETAPA, proxima_etapa
+from ..helpers.laudo_macroscopia_helper import material_por_amostra
 from ..helpers.processamento_helper import (
     COLORACOES_LAMINA,
     MOTIVOS_NC_PROCESSAMENTO,
@@ -151,8 +152,15 @@ class ProcessamentoController(EtapaSetorController):
             "ultimaConclusao": ultima_conclusao,
             "editavel": editavel,
             "macroscopia": {
-                chave: macro.get(chave)
-                for chave in ("tipoMaterial", "rotaProcessamento", "sobraEmFixador", "responsavel", "registradoEm")
+                **{
+                    chave: macro.get(chave)
+                    for chave in ("tipoMaterial", "rotaProcessamento", "sobraEmFixador", "responsavel", "registradoEm")
+                },
+                # M15: a rota é marcada em cada amostra; com rotas diferentes, `rotaProcessamento` vem nulo.
+                "rotasAmostras": [
+                    {chave: item.get(chave) for chave in ("codigoAmostra", "numeroAmostra", "rotaProcessamento")}
+                    for item in (material_por_amostra(macro) or {}).get("descricoesAmostras", [])
+                ],
             } if macro else None,
             "processamento": dados_proc,
             "cassetes": cassetes,

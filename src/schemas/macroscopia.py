@@ -13,6 +13,13 @@ class RegistrarChegadaInput(PayloadRecepcao):
     codigo: str = Field(min_length=1, max_length=80)
 
 
+class ReceberAmostrasInput(PayloadRecepcao):
+    """Recebimento por amostra (M18): código lido e as amostras marcadas; sem lista, todas as livres."""
+
+    codigo: str = Field(min_length=1, max_length=80)
+    amostras: list[str] | None = Field(default=None, max_length=100)
+
+
 class DescricaoAmostraInput(PayloadRecepcao):
     """Descrição de uma amostra, pelo `codigo` do item da amostra; número e descrição do AGHU vêm do caso."""
 
@@ -22,10 +29,20 @@ class DescricaoAmostraInput(PayloadRecepcao):
     justificativa_sem_cassete: Literal["MATERIAL_EM_FIXADOR", "MATERIAL_INSUFICIENTE"] | None = None
     # Referência à máscara aplicada (M8); o texto é copiado, sem vínculo vivo.
     mascara_texto_id: int | None = Field(default=None, ge=1)
+    # Material da amostra (M15). Ausente, vale o campo de mesmo nome do registro (clientes antigos).
+    tipo_material: str | None = Field(default=None, max_length=120)
+    medidas: str | None = Field(default=None, max_length=500)
+    peso_gramas: float | None = Field(default=None, ge=0)
+    sobra_em_fixador: bool | None = None
+    rota_processamento: Literal["HISTOTECNICO", "MANUAL"] | None = None
 
 
 class RegistroMacroscopiaInput(PayloadRecepcao):
-    """Rascunho do registro; `versao = 0` indica que ainda não existe registro para a ocorrência."""
+    """Rascunho do registro; `versao = 0` indica que ainda não existe registro para a ocorrência.
+
+    Os campos do material no registro (tipo, sobra, peso, medidas e rota) são o valor padrão das
+    amostras que não trazem o próprio (M15). A tela atual envia o material em cada amostra.
+    """
 
     numero_interno: str = Field(min_length=1, max_length=40)
     versao: int = Field(ge=0)
@@ -37,17 +54,33 @@ class RegistroMacroscopiaInput(PayloadRecepcao):
     rota_processamento: Literal["HISTOTECNICO", "MANUAL"] | None = None
 
 
-class ConcluirMacroscopiaInput(RegistroMacroscopiaInput):
-    """Conclusão: grava o formulário e o texto do laudo confirmado (ajustável pelo responsável)."""
+class TextoLaudoAmostraInput(PayloadRecepcao):
+    """Texto do laudo de uma amostra, como o responsável o confirmou (M17)."""
 
+    codigo_amostra: str = Field(min_length=1, max_length=80)
+    texto: str = Field(max_length=20000)
+
+
+class ConcluirMacroscopiaInput(RegistroMacroscopiaInput):
+    """Conclusão: grava o formulário e o texto do laudo de cada amostra (M17).
+
+    `textos_laudo` traz o texto ajustado de cada amostra; a amostra ausente recebe o texto
+    gerado. `texto_laudo` (texto único do caso) fica para clientes anteriores ao M17.
+    """
+
+    textos_laudo: list[TextoLaudoAmostraInput] | None = Field(default=None, max_length=100)
     texto_laudo: str | None = Field(default=None, max_length=50000)
 
 
 class CasseteCampos(PayloadRecepcao):
-    """Campos editáveis do cassete; fragmentos de 1 a 10 ou “Vários” (mais de 10), nunca os dois."""
+    """Campos editáveis do cassete; fragmentos de 1 a 99 (M16: seletor até 24 e “Outros”).
+
+    `fragmentos_varios` e `descricao` ficam por compatibilidade: a tela não os oferece mais
+    (visita de 23/12: “é importante o número de fragmentos”; “a descrição é na amostra”).
+    """
 
     rotulo: str | None = Field(default=None, max_length=6)
-    quantidade_fragmentos: int | None = Field(default=None, ge=1, le=10)
+    quantidade_fragmentos: int | None = Field(default=None, ge=1, le=99)
     fragmentos_varios: bool = False
     descricao: str | None = Field(default=None, max_length=2000)
     coloracoes_especiais: list[str] = Field(default_factory=list, max_length=20)
@@ -66,6 +99,13 @@ class AlterarCasseteInput(CasseteCampos):
     numero_interno: str = Field(min_length=1, max_length=40)
     codigo: str = Field(min_length=1, max_length=80)
     rotulo: str = Field(min_length=1, max_length=6)
+
+
+class SubdividirCasseteInput(PayloadRecepcao):
+    """“+ subdividir” (M16): `A` vira `A1` e ganha `A2`; com `A1`, `A2`…, acrescenta o próximo."""
+
+    numero_interno: str = Field(min_length=1, max_length=40)
+    codigo: str = Field(min_length=1, max_length=80)
 
 
 class ClivagemPorAmostraInput(PayloadRecepcao):
@@ -98,5 +138,8 @@ class CorrecaoLaudoInput(PayloadRecepcao):
     numero_interno: str = Field(min_length=1, max_length=40)
     texto: str = Field(max_length=50000)
     motivo: str = Field(max_length=2000)
+    # Com `codigo_amostra` (M17), `texto` e `versao_vigente` são da amostra; sem ela, do caso
+    # (laudos no formato anterior, de texto único).
     versao_vigente: int = Field(ge=1)
+    codigo_amostra: str | None = Field(default=None, min_length=1, max_length=80)
 

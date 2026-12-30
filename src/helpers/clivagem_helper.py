@@ -33,7 +33,9 @@ JUSTIFICATIVAS_SEM_CASSETE = {
     "MATERIAL_INSUFICIENTE": "material insuficiente",
 }
 
-FRAGMENTOS_MAXIMO = 10
+# Visita de 23/12 (M16): seletor de 1 a 24 e "Outros" para mais; "Vários" só em registros antigos.
+FRAGMENTOS_SELETOR = 24
+FRAGMENTOS_MAXIMO = 99
 # Letra(s) do cassete, com subdivisão opcional: A, B, B1, B12, AA.
 ROTULO_CASSETE = re.compile(r"^(?P<base>[A-Z]{1,2})(?P<sub>[1-9][0-9]?)?$")
 
@@ -63,6 +65,17 @@ def _letra_do_indice(indice: int) -> str:
         indice, resto = divmod(indice - 1, 26)
         letras = chr(65 + resto) + letras
     return letras
+
+
+def subdivisoes(cassetes: list[dict[str, Any]], base: str) -> list[dict[str, Any]]:
+    """Cassetes da mesma letra (`A`, ou `A1`, `A2`…)."""
+    return [item for item in cassetes if base_do_rotulo(item["rotulo"]) == base]
+
+
+def proxima_subdivisao(cassetes: list[dict[str, Any]], base: str) -> str:
+    """`A3` quando já existem `A1` e `A2` (números nunca reaproveitados enquanto ativos)."""
+    numeros = [ordem_rotulo(item["rotulo"])[1] for item in subdivisoes(cassetes, base)]
+    return f"{base}{max(numeros, default=0) + 1}"
 
 
 def proximo_rotulo(cassetes: list[dict[str, Any]]) -> str:

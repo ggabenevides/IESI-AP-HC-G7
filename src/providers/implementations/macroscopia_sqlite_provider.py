@@ -12,7 +12,7 @@ from ...helpers.laudo_macroscopia_helper import registro_legado
 from ...models.ap_caso_etapa import ApCasoEtapa
 from ...models.ap_reception import ApCaso, ApItemMaterial, ApSolicitacao
 from ...models.ap_registro_diagnostico import ApRegistroDiagnostico
-from ...models.ap_registro_macroscopia import ApRegistroMacroscopia
+from ...models.ap_registro_macroscopia import ApRecebimentoAmostra, ApRegistroMacroscopia
 from ..interfaces.macroscopia_provider_interface import MacroscopiaProviderInterface
 
 
@@ -103,7 +103,22 @@ def _laudo(versao: ApRegistroDiagnostico) -> dict[str, Any]:
         "autor": json.loads(versao.autor),
         "registradoEm": versao.registrado_em,
         "motivoCorrecao": versao.motivo_correcao,
+        # M17: textos por amostra desta versão; `None` nos laudos de texto único (formato anterior).
+        "textosAmostras": json.loads(versao.textos_amostras) if versao.textos_amostras else None,
         "status": versao.status,
+    }
+
+
+def _recebimento(item: ApRecebimentoAmostra) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "casoNumero": item.caso_numero,
+        "casoEtapaId": item.caso_etapa_id,
+        "codigoAmostra": item.codigo_amostra,
+        "recebidaPor": json.loads(item.recebida_por),
+        "recebidaEm": item.recebida_em,
+        "concluidaPor": json.loads(item.concluida_por) if item.concluida_por else None,
+        "concluidaEm": item.concluida_em,
     }
 
 
@@ -208,6 +223,54 @@ class MacroscopiaSqliteProvider(MacroscopiaProviderInterface):
             await self.session.flush()
         return await self.listar_cassetes(caso_numero)
 
+    # --- Recebimento por amostra (M18) ---------------------------------------------------
+
+    async def listar_recebimentos(self, caso_etapa_ids: list[int]) -> list[dict[str, Any]]:
+        if not caso_etapa_ids:
+            return []
+        resultado = await self.session.execute(
+            select(ApRecebimentoAmostra)
+            .where(ApRecebimentoAmostra.caso_etapa_id.in_(caso_etapa_ids))
+            .order_by(ApRecebimentoAmostra.id)
+        )
+        return [_recebimento(item) for item in resultado.scalars().all()]
+
+    async def registrar_recebimentos(
+        self, caso_numero: str, caso_etapa_id: int, codigos_amostra: list[str], responsavel: dict[str, Any], em: str
+    ) -> list[dict[str, Any]]:
+        itens = [
+            ApRecebimentoAmostra(
+                caso_numero=caso_numero, caso_etapa_id=caso_etapa_id, codigo_amostra=codigo,
+                recebida_por=json.dumps(responsavel, ensure_ascii=False), recebida_em=em,
+            )
+            for codigo in codigos_amostra
+        ]
+        self.session.add_all(itens)
+        await self.session.flush()  # IntegrityError aqui: outra pessoa recebeu a amostra antes
+        return [_recebimento(item) for item in itens]
+
+    async def concluir_recebimentos(self, ids: list[int], responsavel: dict[str, Any], em: str) -> int:
+        if not ids:
+            return 0
+        resultado = await self.session.execute(
+            update(ApRecebimentoAmostra)
+            .where(ApRecebimentoAmostra.id.in_(ids), ApRecebimentoAmostra.concluida_em.is_(None))
+            .values(concluida_por=json.dumps(responsavel, ensure_ascii=False), concluida_em=em)
+        )
+        return resultado.rowcount
+
+    async def copiar_recebimentos(self, de_caso_etapa_id: int, para_caso_etapa_id: int) -> int:
+        origem = await self.listar_recebimentos([de_caso_etapa_id])
+        self.session.add_all([
+            ApRecebimentoAmostra(
+                caso_numero=item["casoNumero"], caso_etapa_id=para_caso_etapa_id, codigo_amostra=item["codigoAmostra"],
+                recebida_por=json.dumps(item["recebidaPor"], ensure_ascii=False), recebida_em=item["recebidaEm"],
+            )
+            for item in origem
+        ])
+        await self.session.flush()
+        return len(origem)
+
     async def listar_laudos(self, caso_numero: str) -> list[dict[str, Any]]:
         resultado = await self.session.execute(
             select(ApRegistroDiagnostico)
@@ -241,6 +304,9 @@ class MacroscopiaSqliteProvider(MacroscopiaProviderInterface):
             autor=json.dumps(dados["autor"], ensure_ascii=False),
             registrado_em=dados["registradoEm"],
             motivo_correcao=dados.get("motivoCorrecao"),
+            textos_amostras=(
+                json.dumps(dados["textosAmostras"], ensure_ascii=False) if dados.get("textosAmostras") else None
+            ),
             status="CONCLUIDO",
         )
         self.session.add(versao)

@@ -57,6 +57,7 @@ def _item_fila(registro: dict[str, Any]) -> dict[str, Any]:
         "dataEntradaSap": caso.get("dataEntradaSap"),
         "naEtapaDesde": caso.get("etapaAtualDesde") or caso.get("dataEntradaSap"),
         "situacao": ocorrencia["status"],
+        "ocorrenciaId": ocorrencia["id"],
         "iniciadaEm": ocorrencia.get("iniciadaEm"),
         "responsavel": ocorrencia.get("responsavelInicio"),
         # Retorno técnico (revisão da peça) ou por erro (regularização após devolução), para o selo.
@@ -150,8 +151,8 @@ class EtapaSetorController:
         # Uma solicitação pode ter HP e CG: prefere o caso que está nesta etapa.
         return next((caso for caso in candidatos if caso.get("etapaAtual") == self.ETAPA), candidatos[0])
 
-    async def registrar_chegada(self, codigo: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
-        """Assume o caso na bancada: PENDENTE → EM_ANDAMENTO, com histórico e auditoria."""
+    async def _caso_para_chegada(self, codigo: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Caso lido e sua ocorrência ativa na etapa; 409 se bloqueado, fora da etapa ou não atendido."""
         caso = await self._localizar_caso(codigo)
         numero = caso["numeroInterno"]
         if caso["status"] in STATUS_CASO_BLOQUEADOS:
@@ -166,7 +167,12 @@ class EtapaSetorController:
                 status_code=409,
                 detail=f"Exames {caso['tipoExame']} ainda não são atendidos {self.NO_SETOR} neste sistema.",
             )
+        return caso, ocorrencia
 
+    async def registrar_chegada(self, codigo: str, usuario: dict[str, Any], ip: str | None) -> dict[str, Any]:
+        """Assume o caso na bancada: PENDENTE → EM_ANDAMENTO, com histórico e auditoria."""
+        caso, ocorrencia = await self._caso_para_chegada(codigo)
+        numero = caso["numeroInterno"]
         responsavel = responsavel_autenticado(usuario)
         if ocorrencia["status"] == "PENDENTE":
             iniciada = await self.etapas.iniciar_ocorrencia(ocorrencia["id"], responsavel, agora_iso())
