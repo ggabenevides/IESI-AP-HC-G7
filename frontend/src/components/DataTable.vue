@@ -60,16 +60,21 @@
     <!-- Paginação -->
     <div
       v-if="isPaginated && !loading && items.length > 0"
-      class="flex flex-col sm:flex-row items-center justify-between gap-2 px-4 py-3 bg-white border-t border-gray-100 text-sm text-gray-600"
+      class="flex flex-col sm:flex-row items-center justify-between gap-2 px-2 sm:px-4 py-3 bg-white border-t border-gray-100 text-sm text-gray-600"
     >
       <span aria-live="polite">Exibindo {{ rangeStart }}–{{ rangeEnd }} de {{ items.length }}</span>
-      <div class="flex items-center gap-2">
-        <Button variant="secondary" size="sm" :disabled="page <= 1" aria-label="Página anterior" @click="page--">
-          <ChevronLeftIcon class="h-4 w-4 mr-1" /> Anterior
+      <div class="flex items-center gap-1 sm:gap-2">
+        <Button variant="secondary" size="sm" class="max-sm:px-2" :disabled="page <= 1" aria-label="Página anterior" @click="page--">
+          <ChevronLeftIcon class="h-4 w-4 mr-1 max-[379px]:mr-0" aria-hidden="true" /><span class="max-[379px]:sr-only">Anterior</span>
         </Button>
-        <span class="px-1 text-xs text-gray-500">Página {{ page }} de {{ totalPages }}</span>
-        <Button variant="secondary" size="sm" :disabled="page >= totalPages" aria-label="Próxima página" @click="page++">
-          Próxima <ChevronRightIcon class="h-4 w-4 ml-1" />
+        <!--
+          Numa linha só, centralizada entre os botões. A largura mínima comporta "Página 999 de 999" com algarismos
+          de largura fixa, para os botões não mudarem de lugar; no celular, margens menores abrem espaço para isso
+          e, abaixo de 380 px, os botões mostram só as setas (o nome fica no aria-label).
+        -->
+        <span class="min-w-[15ch] whitespace-nowrap text-center text-xs text-gray-500 tabular-nums">Página {{ page }} de {{ totalPages }}</span>
+        <Button variant="secondary" size="sm" class="max-sm:px-2" :disabled="page >= totalPages" aria-label="Próxima página" @click="page++">
+          <span class="max-[379px]:sr-only">Próxima</span><ChevronRightIcon class="h-4 w-4 ml-1 max-[379px]:ml-0" aria-hidden="true" />
         </Button>
       </div>
     </div>
